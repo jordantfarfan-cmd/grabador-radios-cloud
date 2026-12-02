@@ -232,6 +232,15 @@ def main():
         print(f"ℹ️ No hay programas activos para la ventana '{args.window}' en día {js_day}. Saliendo.")
         return
 
+    earliest_start = min(s_m for _, s_m, _, _ in tasks)
+    lead_minutes = earliest_start - curr_min
+    if args.override_day < 0 and lead_minutes > 65:
+        print(
+            f"⏭️ Runner disparado demasiado temprano ({lead_minutes:.1f} min antes del inicio; máx. permitido 65 min). "
+            "Saliendo de inmediato para no consumir timeout ni bloquear el cron puntual de Cloudflare."
+        )
+        return
+
     print(f"Programas programados en esta ventana ({len(tasks)}):")
     for show, s_m, e_m, p in tasks:
         print(f"  - {show['name']} (Parte {p}): min {s_m} -> min {e_m} ({(e_m - s_m)} min)")
