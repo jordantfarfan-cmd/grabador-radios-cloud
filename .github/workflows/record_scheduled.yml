@@ -1,22 +1,7 @@
 name: "Grabación Automática de Radios (Híbrido: Auto-Subida + Plan B)"
 
 on:
-  schedule:
-    # Respaldo automático en minutos sin congestión (Cloudflare Cron dispara 10-13 min antes)
-    # Lima = UTC - 5 horas
-    # 1) Lun-Vie 12:00 PM Lima -> 16:37 UTC (11:37 AM Lima)
-    - cron: '37 16 * * 1-5'
-    # 2) Viernes 3:00 PM Lima -> 19:37 UTC (2:37 PM Lima)
-    - cron: '37 19 * * 5'
-    # 3) Vie-Sáb Viva FM + Sáb Modo Latin -> 23:38 UTC (6:38 PM Lima)
-    - cron: '38 23 * * 5,6'
-    # 4) Sáb-Dom Noche (desde 6:00 PM Lima) -> 22:33 UTC (5:33 PM Lima)
-    - cron: '33 22 * * 6,0'
-    # 5) Viernes Noche + Cierre Medianoche -> 00:37 UTC Sábado (7:37 PM Lima Vie)
-    - cron: '37 0 * * 6'
-    # 6) Sábado Cierre Medianoche (Panamix Noche) -> 02:42 UTC Domingo (9:42 PM Lima Sáb)
-    - cron: '42 2 * * 0'
-
+  # Disparado puntualmente por Cloudflare Cron (cloudflare-worker-proxy.js) vía workflow_dispatch
   workflow_dispatch:
     inputs:
       window:
@@ -45,7 +30,7 @@ jobs:
   # VENTANA DÍA 12 PM (Lun-Vie: Panamericana Panamix) - Con VPN Failover
   # =========================================================================
   daytime_12:
-    if: github.event.schedule == '37 16 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'daytime_12')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'daytime_12'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -113,7 +98,7 @@ jobs:
   # VENTANA DÍA 3 PM (Viernes: La Zona Clásicos) - Con VPN Failover
   # =========================================================================
   daytime_15:
-    if: github.event.schedule == '37 19 * * 5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'daytime_15')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'daytime_15'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -181,7 +166,7 @@ jobs:
   # VENTANA VIVA FM NOCHE (Vie-Sáb 7 PM - 12 AM) - Directo sin VPN
   # =========================================================================
   viva_night:
-    if: github.event.schedule == '38 23 * * 5,6' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'viva_night')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'viva_night'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -241,7 +226,7 @@ jobs:
   # SÁBADO TEMPRANO (Modo Latin 7-8 PM) - Cuenta VPN B independiente (sube ~8:05 PM)
   # =========================================================================
   night_early_20:
-    if: github.event.schedule == '38 23 * * 5,6' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night_early_20')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night_early_20'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -306,7 +291,7 @@ jobs:
   # NOCHE CIERRE MEDIANOCHE (Vie: Sessions+Oxígeno | Sáb: Panamix) - Cuenta VPN B
   # =========================================================================
   night_mid_24:
-    if: github.event.schedule == '37 0 * * 6' || github.event.schedule == '42 2 * * 0' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night_mid_24')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night_mid_24'
     runs-on: ubuntu-latest
     timeout-minutes: 315
     steps:
@@ -419,7 +404,7 @@ jobs:
   # NOCHE BLOQUE 1 (Hasta 10:50 PM Lima) - Con VPN Failover Activo
   # =========================================================================
   night_block_1:
-    if: github.event.schedule == '33 22 * * 6,0' || github.event.schedule == '37 0 * * 6' || (github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night')
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.window == 'night'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
