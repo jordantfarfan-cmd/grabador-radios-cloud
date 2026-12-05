@@ -104,34 +104,35 @@ jobs:
           INPUT_TITLE: ${{ github.event.inputs.title }}
           INPUT_DESCRIPTION: ${{ github.event.inputs.description }}
           INPUT_PLAYLIST: ${{ github.event.inputs.playlist }}
+          INPUT_DELETE_RAW_ID: ${{ github.event.inputs.delete_raw_id }}
         run: |
           ARGS=(
-            --show "${{ github.event.inputs.show }}"
-            --start "${{ github.event.inputs.start_time }}"
-            --privacy "${{ github.event.inputs.privacy }}"
+            "--show=${{ github.event.inputs.show }}"
+            "--start=${{ github.event.inputs.start_time }}"
+            "--privacy=${{ github.event.inputs.privacy }}"
           )
           if [ -n "${{ github.event.inputs.end_time }}" ]; then
-            ARGS+=(--end "${{ github.event.inputs.end_time }}")
+            ARGS+=("--end=${{ github.event.inputs.end_time }}")
           fi
           if [ -n "${{ github.event.inputs.exclude_ranges }}" ]; then
-            ARGS+=(--exclude "${{ github.event.inputs.exclude_ranges }}")
+            ARGS+=("--exclude=${{ github.event.inputs.exclude_ranges }}")
           fi
           if [ -n "${{ github.event.inputs.date }}" ]; then
-            ARGS+=(--date "${{ github.event.inputs.date }}")
+            ARGS+=("--date=${{ github.event.inputs.date }}")
           fi
           if [ -n "$INPUT_TITLE" ]; then
-            ARGS+=(--title "$INPUT_TITLE")
+            ARGS+=("--title=$INPUT_TITLE")
           fi
           if [ -n "$INPUT_DESCRIPTION" ]; then
-            ARGS+=(--description "$INPUT_DESCRIPTION")
+            ARGS+=("--description=$INPUT_DESCRIPTION")
           fi
           if [ -n "$INPUT_PLAYLIST" ]; then
-            ARGS+=(--playlist "$INPUT_PLAYLIST")
+            ARGS+=("--playlist=$INPUT_PLAYLIST")
           fi
           if [ "${{ github.event.inputs.download_only }}" = "true" ]; then
             ARGS+=(--download-only)
-          elif [ -n "${{ github.event.inputs.delete_raw_id }}" ]; then
-            ARGS+=(--delete-raw-id "${{ github.event.inputs.delete_raw_id }}")
+          elif [ -n "$INPUT_DELETE_RAW_ID" ]; then
+            ARGS+=("--delete-raw-id=$INPUT_DELETE_RAW_ID")
           fi
           python3 scripts/cut_and_upload.py "${ARGS[@]}"
       - name: Subir MP4 cortado para descargar (si se marcó Solo generar MP4)
