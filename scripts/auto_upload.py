@@ -89,12 +89,12 @@ def main():
             res = subprocess.run(
                 [
                     sys.executable, upload_script,
-                    "--file", mp4_path,
-                    "--title", yt_title,
-                    "--description", yt_desc,
-                    "--privacy", "private",
-                    "--slot-index", str(slot_idx),
-                    "--out-video-id", raw_id_file,
+                    f"--file={mp4_path}",
+                    f"--title={yt_title}",
+                    f"--description={yt_desc}",
+                    "--privacy=private",
+                    f"--slot-index={slot_idx}",
+                    f"--out-video-id={raw_id_file}",
                 ],
                 check=False,
             )

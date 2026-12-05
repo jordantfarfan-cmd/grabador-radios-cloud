@@ -261,16 +261,16 @@ def main():
     print(f"--> Subiendo versión limpia a YouTube ({args.privacy}): {yt_title}")
     cmd = [
         sys.executable, os.path.join(SCRIPT_DIR, "upload_youtube.py"),
-        "--file", final_mp4,
-        "--title", yt_title,
-        "--description", yt_desc,
-        "--privacy", args.privacy,
-        "--slot-index", "1",
+        f"--file={final_mp4}",
+        f"--title={yt_title}",
+        f"--description={yt_desc}",
+        f"--privacy={args.privacy}",
+        "--slot-index=1",
     ]
     if yt_playlist:
-        cmd += ["--playlist", yt_playlist]
+        cmd.append(f"--playlist={yt_playlist}")
     if args.delete_raw_id.strip():
-        cmd += ["--delete-raw-id", args.delete_raw_id.strip()]
+        cmd.append(f"--delete-raw-id={args.delete_raw_id.strip()}")
     subprocess.run(cmd, check=True)
 
 
