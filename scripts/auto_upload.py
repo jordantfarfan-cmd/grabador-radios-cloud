@@ -65,7 +65,10 @@ def main():
         print(f"=================================================================")
 
         cover_path = os.path.join(work_dir, "cover.png")
-        download_cover(cover_file, covers_base_url, cover_path)
+        if cover_file and os.path.isfile(cover_file):
+            shutil.copyfile(cover_file, cover_path)
+        else:
+            download_cover(cover_file, covers_base_url, cover_path)
 
         try:
             dur_sec = probe_duration(audio_ts)

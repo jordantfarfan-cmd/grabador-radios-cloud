@@ -1,0 +1,71 @@
+name: "Grabación Ad-Hoc (Fecha y Hora Perú)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "ID del trabajo en config/adhoc_schedule.json"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  record_adhoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg, wireproxy y librerías YouTube
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q google-auth google-auth-oauthlib google-api-python-client
+          curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
+          tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
+      - name: Grabar programa Ad-Hoc y generar preview
+        env:
+          PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
+          PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
+          PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
+          PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
+          PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+        run: |
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}"
+          python3 scripts/finalize_audio.py
+      - name: Subir Preview Ad-Hoc
+        if: always() && env.LOGICAL_DATE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Previews_AdHoc_${{ env.ADHOC_SLUG }}__${{ env.LOGICAL_DATE }}
+          path: previews/
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Subir Audio Ad-Hoc (Respaldo 3 días)
+        if: always() && env.LOGICAL_DATE != '' && env.ADHOC_SLUG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Audio_${{ env.ADHOC_SLUG }}__${{ env.LOGICAL_DATE }}
+          path: final_audios/${{ env.ADHOC_SLUG }}__${{ env.LOGICAL_DATE }}/
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Auto-Subir crudo en Privado a YouTube (si está activado)
+        if: env.LOGICAL_DATE != '' && env.ADHOC_UPLOAD_YT == 'true'
+        env:
+          YT_TOKEN_1: ${{ secrets.YT_TOKEN_1 }}
+          YT_TOKEN_2: ${{ secrets.YT_TOKEN_2 }}
+          YT_TOKEN_3: ${{ secrets.YT_TOKEN_3 }}
+          YT_TOKEN_4: ${{ secrets.YT_TOKEN_4 }}
+        run: python3 scripts/auto_upload.py
+      - name: Subir marcador RawVideo Ad-Hoc
+        if: always() && env.LOGICAL_DATE != '' && env.ADHOC_SLUG != '' && env.ADHOC_UPLOAD_YT == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawVideo_${{ env.ADHOC_SLUG }}__${{ env.LOGICAL_DATE }}
+          path: raw_videos/${{ env.ADHOC_SLUG }}/
+          retention-days: 3
+          if-no-files-found: ignore
