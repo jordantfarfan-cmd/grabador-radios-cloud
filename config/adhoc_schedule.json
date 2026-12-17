@@ -1,3 +1,17 @@
 {
-  "jobs": []
+  "jobs": [
+    {
+      "id": "adhoc_1797528227206",
+      "name": "PRUEBA ADHOC",
+      "station": "MODA",
+      "stream_url": "",
+      "date": "2026-12-17",
+      "start": "12:26",
+      "end": "12:28",
+      "cover": "config/adhoc_covers/PRUEBA_ADHOC_1797528224225.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-17T17:23:47.206Z"
+    }
+  ]
 }
