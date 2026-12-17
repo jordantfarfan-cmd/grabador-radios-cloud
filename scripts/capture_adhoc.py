@@ -132,10 +132,7 @@ def main():
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
-    vpn_mgr = None
-    if needs_vpn:
-        vpn_mgr = VpnManager()
-        vpn_mgr.start()
+    vpn_mgr = VpnManager() if needs_vpn else None
 
     print(f"--> [{show_name}] Iniciando captura por {duration_sec}s ({duration_sec/60:.1f} min)...")
     target_end_ts = time.time() + duration_sec
@@ -144,55 +141,92 @@ def main():
     fail_streak = 0
 
     try:
-        while time.time() < target_end_ts - 3:
+        while time.time() < target_end_ts - 2:
             rem = int(target_end_ts - time.time())
-            if rem < 3:
+            if rem <= 2:
                 break
-            frag_path = os.path.join(out_dir, f"frag_{frag_idx:03d}.ts")
-            frag_idx += 1
 
-            proxy = vpn_mgr.get_proxy() if vpn_mgr else ""
+            active_proxy = ""
+            if needs_vpn and vpn_mgr and vpn_mgr.has_configs():
+                active_proxy = vpn_mgr.ensure_healthy() or ""
+
+            use_vpn = needs_vpn and bool(active_proxy)
+            env = os.environ.copy()
+            if use_vpn:
+                env["http_proxy"] = active_proxy
+                env["https_proxy"] = active_proxy
+            else:
+                env.pop("http_proxy", None)
+                env.pop("https_proxy", None)
+
+            frag_path = os.path.join(out_dir, f"frag_{frag_idx:03d}.ts")
             cmd = [
-                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "timeout", "--signal=INT", "--kill-after=10", str(rem + 20),
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
                 "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
                 "-rw_timeout", "15000000",
                 "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             ]
-            if proxy:
-                cmd += ["-http_proxy", proxy]
+            if use_vpn:
+                cmd += ["-http_proxy", active_proxy]
             cmd += [
                 "-i", stream_url,
                 "-t", str(rem),
                 "-vn", "-c:a", "copy",
                 "-f", "mpegts",
-                "-y", frag_path,
+                frag_path,
             ]
 
             t0 = time.time()
-            subprocess.run(cmd, check=False)
+            subprocess.run(cmd, env=env, check=False)
             elapsed = time.time() - t0
 
-            if os.path.isfile(frag_path) and os.path.getsize(frag_path) > 4096:
+            got_audio = os.path.isfile(frag_path) and os.path.getsize(frag_path) > 4096
+            if got_audio:
                 frag_files.append(frag_path)
                 fail_streak = 0
                 print(f"[{show_name}] Fragmento {os.path.basename(frag_path)} OK ({elapsed:.1f}s, {os.path.getsize(frag_path)//1024} KB)")
             else:
                 fail_streak += 1
                 if os.path.isfile(frag_path):
-                    os.remove(frag_path)
+                    try:
+                        os.remove(frag_path)
+                    except OSError:
+                        pass
                 print(f"[{show_name}] Fallo de captura (racha={fail_streak}).")
-                if vpn_mgr and fail_streak >= 2:
-                    vpn_mgr.rotate()
-                    fail_streak = 0
-                time.sleep(3)
+
+            if time.time() < target_end_ts - 5:
+                if needs_vpn and vpn_mgr and vpn_mgr.has_configs() and (not got_audio or elapsed < 25):
+                    vpn_mgr.handle_stream_failure()
+
+            frag_idx += 1
+            time.sleep(min(5, max(1, fail_streak)))
     finally:
         if vpn_mgr:
             vpn_mgr.stop()
 
     if not frag_files:
         print(f"::warning::[{show_name}] No se capturó ningún fragmento válido.")
+        return
+
+    part_ts = os.path.join(out_dir, "part_1.ts")
+    if len(frag_files) == 1:
+        os.replace(frag_files[0], part_ts)
     else:
-        print(f"✅ [{show_name}] Captura finalizada con {len(frag_files)} fragmento(s).")
+        list_txt = os.path.join(out_dir, "list.txt")
+        with open(list_txt, "w", encoding="utf-8") as lf:
+            for fp in frag_files:
+                lf.write(f"file '{os.path.abspath(fp)}'\n")
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", part_ts],
+            check=False,
+        )
+        for fp in frag_files:
+            if os.path.exists(fp):
+                os.remove(fp)
+
+    size_mb = os.path.getsize(part_ts) / (1024 * 1024) if os.path.exists(part_ts) else 0
+    print(f"✅ [{show_name}] Captura finalizada ({size_mb:.1f} MB).")
 
 
 if __name__ == "__main__":
