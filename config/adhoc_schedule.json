@@ -10,8 +10,9 @@
       "end": "12:35",
       "cover": "config/adhoc_covers/PRUEB_ADHOCS_1797528385292.png",
       "upload_youtube": true,
-      "status": "pending",
-      "created_at": "2026-12-17T17:26:27.376Z"
+      "status": "dispatched",
+      "created_at": "2026-12-17T17:26:27.376Z",
+      "dispatched_at": "2026-12-17T17:30:26.000Z"
     }
   ]
 }
