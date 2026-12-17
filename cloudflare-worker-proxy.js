@@ -7,13 +7,9 @@
  *
  * Configuración en Cloudflare Dashboard (Workers & Pages -> b3tnvjwd-bridge -> Settings):
  * - Variables and Secrets -> Add -> Secret: Name = GITHUB_PAT, Value = tu GitHub PAT (permiso workflow/actions)
- * - Trigger Events -> Cron Triggers -> Add estos 6 horarios (UTC, en Cloudflare usar letras de día):
- *     1) 25 16 * * MON-FRI  (Lun-Vie 11:25 AM Lima -> daytime_12)
- *     2) 25 19 * * FRI      (Viernes 02:25 PM Lima -> daytime_15)
- *     3) 25 23 * * FRI,SAT  (Vie-Sáb 06:25 PM Lima -> viva_night + Sáb night_early_20)
- *     4) 20 22 * * SAT,SUN  (Sáb-Dom 05:20 PM Lima -> night)
- *     5) 25 0,2 * * SAT,SUN (Vie 07:25 PM Lima -> night + night_mid_24 | Sáb 09:25 PM Lima -> night_mid_24)
- *     6) */10 * * * *       (Cada 10 min -> revisa config/adhoc_schedule.json para grabaciones puntuales)
+ * - Trigger Events -> Cron Triggers -> Add 1 solo horario (plan gratis permite hasta 5):
+ *     1) * /5 * * * * (sin espacio entre * y / -> corre cada 5 min y despacha tanto las
+ *        ventanas fijas exactas en :20/:25 UTC como las grabaciones Ad-Hoc cada 10 min)
  */
 
 const ALLOWED_REPO = 'jordantfarfan-cmd/grabador-radios-cloud';
@@ -108,15 +104,20 @@ function getWindowsForSchedule(scheduledTimeMs) {
   const dt = new Date(scheduledTimeMs || Date.now());
   const utcDay = dt.getUTCDay();   // JS getUTCDay(): 0=Dom, 1=Lun .. 5=Vie, 6=Sáb
   const utcHour = dt.getUTCHours();
+  const utcMin = dt.getUTCMinutes();
 
-  if (utcHour === 16 && utcDay >= 1 && utcDay <= 5) return ['daytime_12'];
-  if (utcHour === 19 && utcDay === 5) return ['daytime_15'];
-  if (utcHour === 23 && (utcDay === 5 || utcDay === 6)) {
-    return utcDay === 6 ? ['viva_night', 'night_early_20'] : ['viva_night'];
+  if (utcMin === 25) {
+    if (utcHour === 16 && utcDay >= 1 && utcDay <= 5) return ['daytime_12'];
+    if (utcHour === 19 && utcDay === 5) return ['daytime_15'];
+    if (utcHour === 23 && (utcDay === 5 || utcDay === 6)) {
+      return utcDay === 6 ? ['viva_night', 'night_early_20'] : ['viva_night'];
+    }
+    if (utcHour === 0 && utcDay === 6) return ['night', 'night_mid_24']; // Vie 7:25 PM Lima
+    if (utcHour === 2 && utcDay === 0) return ['night_mid_24'];          // Sáb 9:25 PM Lima
   }
-  if (utcHour === 22 && (utcDay === 6 || utcDay === 0)) return ['night'];
-  if (utcHour === 0 && utcDay === 6) return ['night', 'night_mid_24']; // Vie 7:25 PM Lima
-  if (utcHour === 2 && utcDay === 0) return ['night_mid_24'];          // Sáb 9:25 PM Lima
+  if (utcMin === 20 && utcHour === 22 && (utcDay === 6 || utcDay === 0)) {
+    return ['night'];
+  }
   return [];
 }
 
@@ -248,16 +249,20 @@ export default {
       return;
     }
 
-    if (event.cron === '*/10 * * * *') {
-      ctx.waitUntil(checkAndDispatchAdhoc(pat, event.scheduledTime));
-      return;
+    const tasks = [];
+    const windows = getWindowsForSchedule(event.scheduledTime);
+    for (const w of windows) {
+      tasks.push(dispatchWindow(pat, w));
     }
 
-    const windows = getWindowsForSchedule(event.scheduledTime);
-    if (!windows.length) return;
+    // Revisar grabaciones Ad-Hoc cada 10 minutos (minutos 00, 10, 20, 30, 40, 50)
+    const utcMin = new Date(event.scheduledTime || Date.now()).getUTCMinutes();
+    if (utcMin % 10 === 0) {
+      tasks.push(checkAndDispatchAdhoc(pat, event.scheduledTime));
+    }
 
-    ctx.waitUntil(
-      Promise.all(windows.map(w => dispatchWindow(pat, w)))
-    );
+    if (tasks.length) {
+      ctx.waitUntil(Promise.all(tasks));
+    }
   },
 };
