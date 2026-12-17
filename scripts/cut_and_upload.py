@@ -164,6 +164,7 @@ def main():
     parser.add_argument("--privacy", default="private", choices=["private", "unlisted", "public"])
     parser.add_argument("--download-only", action="store_true", help="Solo generar MP4 descargable (sin subir a YouTube)")
     parser.add_argument("--delete-raw-id", default="", help="Video ID del [CRUDO] en YouTube a eliminar tras confirmar la subida final")
+    parser.add_argument("--custom-cover", default="", help="Ruta local en el repo de una carátula exclusiva para esta grabación")
     args = parser.parse_args()
 
     repo = os.environ.get("GITHUB_REPOSITORY")
@@ -216,7 +217,15 @@ def main():
         cfg = json.load(f)
 
     cover_path = os.path.join(work_dir, "cover.png")
-    download_cover(cover_file, cfg["covers_base_url"], cover_path)
+    custom_cover = (args.custom_cover or "").strip()
+    if custom_cover and os.path.isfile(custom_cover):
+        print(f"--> Usando carátula personalizada exclusiva: {custom_cover}")
+        shutil.copyfile(custom_cover, cover_path)
+    elif cover_file and os.path.isfile(cover_file):
+        print(f"--> Usando carátula local de meta.json: {cover_file}")
+        shutil.copyfile(cover_file, cover_path)
+    else:
+        download_cover(cover_file, cfg["covers_base_url"], cover_path)
 
     total_dur = probe_duration(audio_ts)
     win_start = parse_timestamp(args.start.strip() or "00:00")
