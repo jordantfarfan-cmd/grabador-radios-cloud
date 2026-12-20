@@ -165,6 +165,7 @@ def main():
     parser.add_argument("--download-only", action="store_true", help="Solo generar MP4 descargable (sin subir a YouTube)")
     parser.add_argument("--delete-raw-id", default="", help="Video ID del [CRUDO] en YouTube a eliminar tras confirmar la subida final")
     parser.add_argument("--custom-cover", default="", help="Ruta local en el repo de una carátula exclusiva para esta grabación")
+    parser.add_argument("--volume", type=float, default=100.0, help="Volumen / ganancia de audio en porcentaje (0 a 400, por defecto 100)")
     args = parser.parse_args()
 
     repo = os.environ.get("GITHUB_REPOSITORY")
@@ -243,8 +244,11 @@ def main():
     print(f"--> Duración final exacta tras cortes: {final_dur:.2f}s ({format_timestamp(final_dur)})")
 
     final_mp4 = os.path.join(work_dir, "final_video.mp4")
+    vol_pct = max(0.0, min(400.0, float(args.volume)))
+    if abs(vol_pct - 100.0) >= 0.5:
+        print(f"--> Aplicando ganancia de audio: {vol_pct:.0f}% (volume={vol_pct / 100.0:.2f})")
     print("--> Empaquetando MP4 1080x1080 (1 FPS, BT.709, CRF 18, Opus 320 kbps)...")
-    mux_mp4(cover_path, cut_ts, final_mp4, final_dur)
+    mux_mp4(cover_path, cut_ts, final_mp4, final_dur, volume_pct=vol_pct)
     mp4_mb = os.path.getsize(final_mp4) / (1024 * 1024)
     print(f"✅ MP4 listo ({mp4_mb:.1f} MB)")
 

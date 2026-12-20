@@ -67,6 +67,11 @@ on:
         required: false
         default: ""
         type: string
+      volume:
+        description: "13. (Opcional) Volumen / ganancia de audio en porcentaje (0 a 400, por defecto 100)"
+        required: false
+        default: "100"
+        type: string
 
 permissions:
   actions: read
@@ -129,6 +134,9 @@ jobs:
           fi
           if [ -n "$INPUT_CUSTOM_COVER" ]; then
             ARGS+=("--custom-cover=$INPUT_CUSTOM_COVER")
+          fi
+          if [ -n "${{ github.event.inputs.volume }}" ] && [ "${{ github.event.inputs.volume }}" != "100" ]; then
+            ARGS+=("--volume=${{ github.event.inputs.volume }}")
           fi
           python3 scripts/cut_and_upload.py "${ARGS[@]}"
       - name: Subir MP4 cortado para descargar (si se marcó Solo generar MP4)

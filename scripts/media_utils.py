@@ -151,9 +151,13 @@ def download_cover(cover_file: str, covers_base_url: str, dest_path: str) -> str
     return dest_path
 
 
-def mux_mp4(cover_path: str, audio_path: str, output_mp4: str, dur_sec: float | None = None):
+def mux_mp4(cover_path: str, audio_path: str, output_mp4: str, dur_sec: float | None = None, volume_pct: float = 100.0):
     """Empaqueta carátula 1080x1080 (1 FPS, BT.709, CRF 18) + audio Opus 320 kbps."""
     dur_args = ["-t", f"{dur_sec:.3f}"] if dur_sec and dur_sec > 0 else []
+    af_args = []
+    if volume_pct is not None and abs(float(volume_pct) - 100.0) >= 0.5:
+        gain = max(0.0, min(4.0, float(volume_pct) / 100.0))
+        af_args = ["-af", f"volume={gain:.4f}"]
     mux_cmd = [
         "ffmpeg", "-y", "-loglevel", "warning",
         "-loop", "1", "-framerate", "1", *dur_args, "-i", cover_path,
@@ -161,6 +165,7 @@ def mux_mp4(cover_path: str, audio_path: str, output_mp4: str, dur_sec: float | 
         "-vf", "scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2,scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
         "-c:v", "libx264", "-tune", "stillimage", "-preset", "ultrafast", "-crf", "18",
+        *af_args,
         "-c:a", "libopus", "-b:a", "320k",
         *dur_args,
         "-shortest",
