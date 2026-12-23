@@ -13,21 +13,29 @@ permissions:
   actions: read
 
 jobs:
-  record_adhoc:
+  # =========================================================================
+  # PARTE 1 (Hasta 315 min = 5h 15m). Si dura más, encadena adhoc_part_2 solo
+  # =========================================================================
+  adhoc_part_1:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 355
+    outputs:
+      needs_part2: ${{ steps.capture.outputs.needs_part2 }}
+      logical_date: ${{ steps.capture.outputs.logical_date }}
+      slug: ${{ steps.capture.outputs.slug }}
+      upload_yt: ${{ steps.capture.outputs.upload_yt }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Instalar ffmpeg, wireproxy y librerías YouTube
+      - name: Instalar ffmpeg y wireproxy
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          pip install -q google-auth google-auth-oauthlib google-api-python-client
           curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
           tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
-      - name: Grabar programa Ad-Hoc y generar preview
+      - name: Grabar Parte 1 Ad-Hoc
+        id: capture
         env:
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
           PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
@@ -35,7 +43,86 @@ jobs:
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
         run: |
-          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}"
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 1 --max-minutes 315
+      - name: Subir parte temporal 1
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-adhoc-part1-${{ github.run_id }}
+          path: captured/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # =========================================================================
+  # PARTE 2 (Solo corre si la grabación supera 315 min)
+  # =========================================================================
+  adhoc_part_2:
+    needs: adhoc_part_1
+    if: always() && needs.adhoc_part_1.outputs.needs_part2 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y wireproxy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
+          tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
+      - name: Grabar Parte 2 Ad-Hoc
+        env:
+          PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
+          PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
+          PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
+          PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
+          PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+        run: |
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 2 --max-minutes 315
+      - name: Subir parte temporal 2
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-adhoc-part2-${{ github.run_id }}
+          path: captured/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # =========================================================================
+  # CONSOLIDACIÓN: Une Parte 1 + Parte 2, genera preview y sube a YouTube
+  # =========================================================================
+  adhoc_finalize:
+    needs: [adhoc_part_1, adhoc_part_2]
+    if: always() && needs.adhoc_part_1.outputs.logical_date != '' && (needs.adhoc_part_1.result == 'success' || needs.adhoc_part_2.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y librerías YouTube
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q google-auth google-auth-oauthlib google-api-python-client
+      - name: Descargar Parte 1
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-part1-${{ github.run_id }}
+          path: captured
+      - name: Descargar Parte 2
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-part2-${{ github.run_id }}
+          path: captured
+      - name: Unir partes y generar preview
+        run: |
+          echo "LOGICAL_DATE=${{ needs.adhoc_part_1.outputs.logical_date }}" >> "$GITHUB_ENV"
+          echo "ADHOC_SLUG=${{ needs.adhoc_part_1.outputs.slug }}" >> "$GITHUB_ENV"
+          echo "ADHOC_UPLOAD_YT=${{ needs.adhoc_part_1.outputs.upload_yt }}" >> "$GITHUB_ENV"
           python3 scripts/finalize_audio.py
       - name: Subir Preview Ad-Hoc
         if: always() && env.LOGICAL_DATE != ''
