@@ -10,6 +10,7 @@ Orquestador de Captura por Ventana Horaria (Plan B)
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -24,6 +25,8 @@ if SCRIPT_DIR not in sys.path:
 from vpn_manager import VpnManager
 
 LIMA_TZ = ZoneInfo("America/Lima")
+UPLOAD_CHECKPOINT_HOURS = (20, 22, 0, 2, 4)  # 8:20 PM, 10:20 PM, 12:20 AM, 2:20 AM, 4:20 AM (Perú)
+UPLOAD_CHECKPOINT_MINUTE = 20
 
 
 def parse_hhmm(hhmm: str) -> int:
@@ -49,7 +52,130 @@ def safe_slug(name: str) -> str:
     return "".join(c if c.isalnum() else "_" for c in name).strip("_")
 
 
-def record_single_show(show: dict, station: dict, start_min: int, end_min: int, part_num: int, logical_date_str: str, fixed_proxy: str, vpn_mgr: VpnManager | None):
+def upload_finished_night_show(entry: dict, covers_base_url: str, slot_idx: int) -> bool:
+    """Une part_1 (de part1_cache/) + part_2 y sube a YouTube en Privado en el checkpoint."""
+    has_token = any(os.environ.get(f"YT_TOKEN_{i}", "").strip() for i in range(1, 11))
+    if not has_token:
+        return False
+
+    from media_utils import download_cover, format_date_es, get_default_youtube_metadata, mux_mp4, probe_duration
+
+    show_name = entry["name"]
+    slug = entry["slug"]
+    date_str = entry["date"]
+    cover_file = entry["cover"]
+    part2_ts = entry["part_ts"]
+    out_dir = entry["out_dir"]
+
+    if not os.path.isfile(part2_ts) or os.path.getsize(part2_ts) < 10_000:
+        return False
+
+    work_dir = os.path.join("work_checkpoint", slug)
+    os.makedirs(work_dir, exist_ok=True)
+    part1_ts = os.path.join("part1_cache", f"{slug}__{date_str}__part_1", "part_1.ts")
+    combined_ts = os.path.join(work_dir, "combined.ts")
+    cover_path = os.path.join(work_dir, "cover.png")
+    mp4_path = os.path.join(work_dir, "raw_upload.mp4")
+    raw_id_dir = os.path.join("raw_videos", slug)
+    raw_id_file = os.path.join(raw_id_dir, "video_id.txt")
+    upload_script = os.path.join(SCRIPT_DIR, "upload_youtube.py")
+
+    try:
+        date_label = format_date_es(date_str)
+        print(f"\n⏰ [Checkpoint Noche] Preparando subida temprana de '{show_name}' ({date_label})...")
+
+        if os.path.isfile(part1_ts) and os.path.getsize(part1_ts) > 4096:
+            list_txt = os.path.join(work_dir, "concat.txt")
+            with open(list_txt, "w", encoding="utf-8") as lf:
+                lf.write(f"file '{os.path.abspath(part1_ts)}'\n")
+                lf.write(f"file '{os.path.abspath(part2_ts)}'\n")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", combined_ts],
+                check=True,
+            )
+            audio_source = combined_ts
+        else:
+            audio_source = part2_ts
+
+        if cover_file and os.path.isfile(cover_file):
+            shutil.copyfile(cover_file, cover_path)
+        else:
+            download_cover(cover_file, covers_base_url, cover_path)
+
+        try:
+            dur_sec = probe_duration(audio_source)
+        except Exception:
+            dur_sec = None
+
+        mux_mp4(cover_path, audio_source, mp4_path, dur_sec)
+        default_title, default_desc = get_default_youtube_metadata(show_name, date_label)
+        yt_title = f"[CRUDO] {default_title}"
+
+        res = subprocess.run(
+            [
+                sys.executable, upload_script,
+                f"--file={mp4_path}",
+                f"--title={yt_title}",
+                f"--description={default_desc}",
+                "--privacy=private",
+                f"--slot-index={slot_idx}",
+                f"--out-video-id={raw_id_file}",
+            ],
+            check=False,
+        )
+        if res.returncode == 0:
+            with open(os.path.join(out_dir, "uploaded.ok"), "w", encoding="utf-8") as uf:
+                uf.write(datetime.now(LIMA_TZ).isoformat() + "\n")
+            print(f"✅ [Checkpoint Noche] '{show_name}' subido en Privado a YouTube (no se repetirá en night_finalize).")
+            return True
+        print(f"::warning::[Checkpoint Noche] Falló subida temprana de '{show_name}'; se reintentará en night_finalize.")
+        return False
+    except Exception as e:
+        print(f"::warning::[Checkpoint Noche] Error en '{show_name}': {e}; se reintentará en night_finalize.")
+        return False
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def checkpoint_upload_worker(
+    finished_queue: list[dict],
+    queue_lock: threading.Lock,
+    stop_event: threading.Event,
+    covers_base_url: str,
+):
+    """Revisa checkpoints (+20 min: 20:20, 22:20, 00:20, 02:20, 04:20 Lima) y sube programas ya terminados."""
+    uploaded_keys = set()
+    slot_idx = 0
+    while not stop_event.is_set():
+        now_dt = datetime.now(LIMA_TZ)
+        if now_dt.hour in UPLOAD_CHECKPOINT_HOURS and UPLOAD_CHECKPOINT_MINUTE <= now_dt.minute < UPLOAD_CHECKPOINT_MINUTE + 15:
+            with queue_lock:
+                pending = [
+                    e for e in finished_queue
+                    if f"{e['slug']}__{e['date']}" not in uploaded_keys
+                ]
+            for entry in pending:
+                if stop_event.is_set():
+                    break
+                slot_idx += 1
+                key = f"{entry['slug']}__{entry['date']}"
+                if upload_finished_night_show(entry, covers_base_url, slot_idx):
+                    uploaded_keys.add(key)
+        stop_event.wait(20.0)
+
+
+def record_single_show(
+    show: dict,
+    station: dict,
+    start_min: int,
+    end_min: int,
+    part_num: int,
+    logical_date_str: str,
+    fixed_proxy: str,
+    vpn_mgr: VpnManager | None,
+    finished_queue: list[dict] | None = None,
+    queue_lock: threading.Lock | None = None,
+):
     slug = safe_slug(show["name"])
     out_dir = os.path.join("captured", f"{slug}__{logical_date_str}__part_{part_num}")
     os.makedirs(out_dir, exist_ok=True)
@@ -176,6 +302,19 @@ def record_single_show(show: dict, station: dict, start_min: int, end_min: int, 
     size_mb = os.path.getsize(part_ts) / (1024 * 1024) if os.path.exists(part_ts) else 0
     print(f"✅ [{show['name']}] Parte {part_num} finalizada ({size_mb:.1f} MB).")
 
+    # En night_block_2, registrar programas que terminan antes de las 3:30 AM para subida temprana en checkpoint
+    if finished_queue is not None and queue_lock is not None and part_num == 2 and end_min < (27 * 60 + 30):
+        if os.path.isfile(part_ts) and os.path.getsize(part_ts) > 4096:
+            with queue_lock:
+                finished_queue.append({
+                    "name": show["name"],
+                    "slug": slug,
+                    "date": logical_date_str,
+                    "cover": show["cover"],
+                    "part_ts": part_ts,
+                    "out_dir": out_dir,
+                })
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -260,13 +399,25 @@ def main():
             time.sleep(min(30.0, wait_sec))
         vpn_mgr.ensure_healthy()
 
+    finished_queue: list[dict] | None = [] if args.window == "night_block_2" else None
+    queue_lock = threading.Lock() if args.window == "night_block_2" else None
+    stop_uploader = threading.Event()
+    uploader_thread = None
+    if args.window == "night_block_2":
+        uploader_thread = threading.Thread(
+            target=checkpoint_upload_worker,
+            args=(finished_queue, queue_lock, stop_uploader, cfg.get("covers_base_url", "")),
+            daemon=True,
+        )
+        uploader_thread.start()
+
     threads = []
     try:
         for show, s_m, e_m, p in tasks:
             station = cfg["stations"][show["station"]]
             t = threading.Thread(
                 target=record_single_show,
-                args=(show, station, s_m, e_m, p, logical_date_str, fixed_proxy, vpn_mgr),
+                args=(show, station, s_m, e_m, p, logical_date_str, fixed_proxy, vpn_mgr, finished_queue, queue_lock),
             )
             t.start()
             threads.append(t)
@@ -274,6 +425,9 @@ def main():
         for t in threads:
             t.join()
     finally:
+        stop_uploader.set()
+        if uploader_thread:
+            uploader_thread.join(timeout=180)
         if vpn_mgr:
             vpn_mgr.stop()
 
