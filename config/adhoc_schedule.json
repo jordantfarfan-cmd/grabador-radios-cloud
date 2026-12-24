@@ -90,6 +90,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-24T19:07:36.813Z"
+    },
+    {
+      "id": "adhoc_1798140539999",
+      "name": "RADIOMAR NAVIDAD",
+      "station": "CUSTOM",
+      "stream_url": "https://mdstrm.com/audio/6839e261d2efddf5bfbc2d3d/live.m3u8?dnt=true",
+      "date": "2026-12-24",
+      "start": "18:00",
+      "end": "02:00",
+      "cover": "STUDIO%20MODO%20LATIN.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-24T19:28:59.999Z"
     }
   ]
 }
