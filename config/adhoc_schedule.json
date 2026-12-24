@@ -38,6 +38,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-24T19:05:46.776Z"
+    },
+    {
+      "id": "adhoc_1798139174383",
+      "name": "LA ZONA NAVIDAD",
+      "station": "LA_ZONA",
+      "stream_url": "",
+      "date": "2026-12-24",
+      "start": "18:00",
+      "end": "02:00",
+      "cover": "LA%20ZONA%20ZONA%20WEEKEND.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-24T19:06:14.383Z"
     }
   ]
 }
