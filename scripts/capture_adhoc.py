@@ -54,7 +54,7 @@ def write_gh_env(key: str, value: str):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job-id", required=True, help="ID del trabajo en config/adhoc_schedule.json")
-    parser.add_argument("--part", type=int, default=1, choices=[1, 2], help="Número de parte (1 o 2)")
+    parser.add_argument("--part", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Número de parte (1 a 5)")
     parser.add_argument("--max-minutes", type=int, default=315, help="Duración máxima en minutos por job")
     args = parser.parse_args()
 
@@ -127,6 +127,7 @@ def main():
                 break
             if wait_sec > 3600 * 5:
                 print(f"::warning::Faltan {wait_sec/60:.1f} min (>5h). Abortando para no exceder límite de runner.")
+                write_gh_output("needs_next", "false")
                 write_gh_output("needs_part2", "false")
                 sys.exit(0)
             time.sleep(min(30.0, wait_sec))
@@ -135,13 +136,15 @@ def main():
     total_remaining_sec = int(max(0, (end_dt - now_dt).total_seconds()))
     if total_remaining_sec < 10:
         print(f"[{show_name}] Tiempo restante menor a 10s ({total_remaining_sec}s), omitiendo Parte {args.part}.")
+        write_gh_output("needs_next", "false")
         write_gh_output("needs_part2", "false")
         return
 
     max_part_sec = max(60, int(args.max_minutes) * 60)
-    needs_part2 = (args.part == 1) and (total_remaining_sec > max_part_sec + 30)
+    needs_next = (args.part < 5) and (total_remaining_sec > max_part_sec + 30)
     duration_sec = min(total_remaining_sec, max_part_sec)
-    write_gh_output("needs_part2", "true" if needs_part2 else "false")
+    write_gh_output("needs_next", "true" if needs_next else "false")
+    write_gh_output("needs_part2", "true" if (args.part == 1 and needs_next) else "false")
 
     out_dir = os.path.join("captured", f"{slug}__{date_str}__part_{args.part}")
     os.makedirs(out_dir, exist_ok=True)
@@ -159,8 +162,8 @@ def main():
 
     vpn_mgr = VpnManager() if needs_vpn else None
 
-    if needs_part2:
-        print(f"--> [{show_name}] Duración total {total_remaining_sec/60:.1f} min > {args.max_minutes} min. Se dividirá automáticamente en Parte 1 + Parte 2.")
+    if needs_next:
+        print(f"--> [{show_name}] Tiempo restante {total_remaining_sec/60:.1f} min > {args.max_minutes} min. Al terminar Parte {args.part} encadenará automáticamente Parte {args.part + 1}.")
     print(f"--> [{show_name}] Iniciando captura Parte {args.part} por {duration_sec}s ({duration_sec/60:.1f} min)...")
     target_end_ts = time.time() + duration_sec
     frag_idx = 1

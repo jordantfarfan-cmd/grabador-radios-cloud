@@ -14,13 +14,13 @@ permissions:
 
 jobs:
   # =========================================================================
-  # PARTE 1 (Hasta 315 min = 5h 15m). Si dura más, encadena adhoc_part_2 solo
+  # PARTE 1 (Hasta 315 min = 5h 15m). Encadena automáticamente hasta 5 partes (26h 15m)
   # =========================================================================
   adhoc_part_1:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
-      needs_part2: ${{ steps.capture.outputs.needs_part2 }}
+      needs_next: ${{ steps.capture.outputs.needs_next }}
       logical_date: ${{ steps.capture.outputs.logical_date }}
       slug: ${{ steps.capture.outputs.slug }}
       upload_yt: ${{ steps.capture.outputs.upload_yt }}
@@ -54,13 +54,15 @@ jobs:
           if-no-files-found: ignore
 
   # =========================================================================
-  # PARTE 2 (Solo corre si la grabación supera 315 min)
+  # PARTE 2 (Solo corre si supera 5h 15m)
   # =========================================================================
   adhoc_part_2:
     needs: adhoc_part_1
-    if: always() && needs.adhoc_part_1.outputs.needs_part2 == 'true'
+    if: always() && needs.adhoc_part_1.outputs.needs_next == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    outputs:
+      needs_next: ${{ steps.capture.outputs.needs_next }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,6 +74,7 @@ jobs:
           curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
           tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
       - name: Grabar Parte 2 Ad-Hoc
+        id: capture
         env:
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
           PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
@@ -90,11 +93,125 @@ jobs:
           if-no-files-found: ignore
 
   # =========================================================================
-  # CONSOLIDACIÓN: Une Parte 1 + Parte 2, genera preview y sube a YouTube
+  # PARTE 3 (Solo corre si supera 10h 30m)
+  # =========================================================================
+  adhoc_part_3:
+    needs: adhoc_part_2
+    if: always() && needs.adhoc_part_2.outputs.needs_next == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      needs_next: ${{ steps.capture.outputs.needs_next }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y wireproxy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
+          tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
+      - name: Grabar Parte 3 Ad-Hoc
+        id: capture
+        env:
+          PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
+          PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
+          PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
+          PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
+          PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+        run: |
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 3 --max-minutes 315
+      - name: Subir parte temporal 3
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-adhoc-part3-${{ github.run_id }}
+          path: captured/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # =========================================================================
+  # PARTE 4 (Solo corre si supera 15h 45m)
+  # =========================================================================
+  adhoc_part_4:
+    needs: adhoc_part_3
+    if: always() && needs.adhoc_part_3.outputs.needs_next == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      needs_next: ${{ steps.capture.outputs.needs_next }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y wireproxy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
+          tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
+      - name: Grabar Parte 4 Ad-Hoc
+        id: capture
+        env:
+          PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
+          PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
+          PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
+          PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
+          PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+        run: |
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 4 --max-minutes 315
+      - name: Subir parte temporal 4
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-adhoc-part4-${{ github.run_id }}
+          path: captured/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # =========================================================================
+  # PARTE 5 (Solo corre si supera 21h 00m — cubre hasta 26h 15m continuas)
+  # =========================================================================
+  adhoc_part_5:
+    needs: adhoc_part_4
+    if: always() && needs.adhoc_part_4.outputs.needs_next == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y wireproxy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          curl -sSL -o wireproxy.tar.gz "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz"
+          tar -xzf wireproxy.tar.gz && chmod +x wireproxy && sudo mv wireproxy /usr/local/bin/wireproxy && rm -f wireproxy.tar.gz
+      - name: Grabar Parte 5 Ad-Hoc
+        env:
+          PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
+          PROTON_WG_CONF_2: ${{ secrets.PROTON_WG_CONF_2 }}
+          PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
+          PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
+          PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+        run: |
+          python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 5 --max-minutes 315
+      - name: Subir parte temporal 5
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-adhoc-part5-${{ github.run_id }}
+          path: captured/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # =========================================================================
+  # CONSOLIDACIÓN: Une todas las partes (1..5), genera preview y sube a YouTube
   # =========================================================================
   adhoc_finalize:
-    needs: [adhoc_part_1, adhoc_part_2]
-    if: always() && needs.adhoc_part_1.outputs.logical_date != '' && (needs.adhoc_part_1.result == 'success' || needs.adhoc_part_2.result == 'success')
+    needs: [adhoc_part_1, adhoc_part_2, adhoc_part_3, adhoc_part_4, adhoc_part_5]
+    if: always() && needs.adhoc_part_1.outputs.logical_date != '' && (needs.adhoc_part_1.result == 'success' || needs.adhoc_part_2.result == 'success' || needs.adhoc_part_3.result == 'success' || needs.adhoc_part_4.result == 'success' || needs.adhoc_part_5.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -117,6 +234,24 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: tmp-adhoc-part2-${{ github.run_id }}
+          path: captured
+      - name: Descargar Parte 3
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-part3-${{ github.run_id }}
+          path: captured
+      - name: Descargar Parte 4
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-part4-${{ github.run_id }}
+          path: captured
+      - name: Descargar Parte 5
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-part5-${{ github.run_id }}
           path: captured
       - name: Unir partes y generar preview
         run: |
