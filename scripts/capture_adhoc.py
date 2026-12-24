@@ -28,7 +28,8 @@ if SCRIPT_DIR not in sys.path:
 from vpn_manager import VpnManager
 
 LIMA_TZ = ZoneInfo("America/Lima")
-UPLOAD_CHECKPOINT_HOURS = (20, 22, 0, 2, 4)  # 8 PM, 10 PM, 12 AM, 2 AM, 4 AM (Perú)
+UPLOAD_CHECKPOINT_HOURS = (20, 22, 0, 2, 4)  # 8:20 PM, 10:20 PM, 12:20 AM, 2:20 AM, 4:20 AM (Perú)
+UPLOAD_CHECKPOINT_MINUTE = 20  # +20 min de colchón tras la hora en punto
 
 
 def safe_slug(name: str) -> str:
@@ -139,11 +140,11 @@ def checkpoint_upload_worker(
     stop_event: threading.Event,
     covers_base_url: str,
 ):
-    """Revisa checkpoints (20:00, 22:00, 00:00, 02:00, 04:00 Lima) y sube de uno en uno los ya terminados."""
+    """Revisa checkpoints (20:20, 22:20, 00:20, 02:20, 04:20 Lima) y sube de uno en uno los ya terminados."""
     uploaded_keys = set()
     while not stop_event.is_set():
         now_dt = datetime.now(LIMA_TZ)
-        if now_dt.hour in UPLOAD_CHECKPOINT_HOURS and now_dt.minute < 15:
+        if now_dt.hour in UPLOAD_CHECKPOINT_HOURS and UPLOAD_CHECKPOINT_MINUTE <= now_dt.minute < UPLOAD_CHECKPOINT_MINUTE + 15:
             with queue_lock:
                 pending = [
                     e for e in finished_queue
