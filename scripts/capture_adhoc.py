@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-Orquestador de Captura Ad-Hoc (Fecha y Horario Perú puntual)
-- Lee un trabajo puntual desde config/adhoc_schedule.json por --job-id.
-- Espera con precisión hasta la hora de inicio en America/Lima.
-- Graba usando el mismo motor VPN Failover (wireproxy) + ffmpeg que capture_block.py.
-- Deja la salida en captured/<SLUG>__<FECHA>__part_1/ para que finalize_audio.py y
-  auto_upload.py funcionen de forma 100% compatible con el Cortador Cloud (Plan B).
+Orquestador Multihilo de Capturas Ad-Hoc (Fecha y Horario Perú)
+- Graba TODAS las grabaciones Ad-Hoc activas/solapadas en 1 SOLO runner de GitHub,
+  compartiendo 1 único túnel ProtonVPN (Cuenta C dedicada por defecto, con fallback B -> A).
+- Cada programa respeta su propia hora exacta de inicio y fin en America/Lima.
+- Si alguna grabación supera --max-minutes (default 315 min = 5h 15m), emite needs_next=true
+  para que el siguiente job (part_2 .. part_5) continúe grabando sin cortes.
+- Guarda cada programa en captured/<SLUG>__<FECHA>__part_<N>/ para que finalize_audio.py
+  y auto_upload.py unan, generen previews y suban cada uno de forma 100% independiente.
 """
 
 import argparse
@@ -13,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -51,34 +54,25 @@ def write_gh_env(key: str, value: str):
             f.write(f"{key}={value}\n")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--job-id", required=True, help="ID del trabajo en config/adhoc_schedule.json")
-    parser.add_argument("--part", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Número de parte (1 a 5)")
-    parser.add_argument("--max-minutes", type=int, default=315, help="Duración máxima en minutos por job")
-    args = parser.parse_args()
+def resolve_job_window(job: dict) -> tuple[datetime, datetime]:
+    start_dt = parse_lima_dt(job["date"], job["start"])
+    end_dt = parse_lima_dt(job["date"], job["end"])
+    if end_dt <= start_dt:
+        end_dt += timedelta(days=1)
+    return start_dt, end_dt
 
-    sched_path = os.path.join("config", "adhoc_schedule.json")
-    if not os.path.isfile(sched_path):
-        print(f"::error::No existe {sched_path}")
-        sys.exit(1)
 
-    with open(sched_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    job = next((j for j in data.get("jobs", []) if j.get("id") == args.job_id), None)
-    if not job:
-        print(f"::error::No se encontró el trabajo ad-hoc con id='{args.job_id}'")
-        sys.exit(1)
-
-    with open(os.path.join("config", "stations.json"), "r", encoding="utf-8") as f:
-        stations_cfg = json.load(f).get("stations", {})
-
+def record_one_job(
+    job: dict,
+    stations_cfg: dict,
+    part_num: int,
+    block_end_dt: datetime,
+    vpn_mgr: VpnManager | None,
+):
     show_name = (job.get("name") or "GRABACION ADHOC").strip()
     slug = safe_slug(show_name)
-    date_str = job["date"]            # YYYY-MM-DD (Perú)
-    start_hhmm = job["start"]         # HH:MM (Perú)
-    end_hhmm = job["end"]             # HH:MM (Perú)
+    date_str = job["date"]
+    start_dt, end_dt = resolve_job_window(job)
     station_key = (job.get("station") or "CUSTOM").strip()
     custom_url = (job.get("stream_url") or "").strip()
     cover_file = (job.get("cover") or "").strip()
@@ -92,173 +86,119 @@ def main():
         needs_vpn = bool(job.get("use_vpn", True))
 
     if not stream_url:
-        print(f"::error::No hay stream_url válido para el trabajo '{args.job_id}'")
-        sys.exit(1)
-
-    start_dt = parse_lima_dt(date_str, start_hhmm)
-    end_dt = parse_lima_dt(date_str, end_hhmm)
-    if end_dt <= start_dt:
-        # Si la hora de fin es menor o igual que la de inicio, cruza medianoche
-        end_dt += timedelta(days=1)
-
-    # Exportar variables para los pasos y jobs posteriores de GitHub Actions
-    upload_yt_str = "true" if upload_yt else "false"
-    write_gh_env("LOGICAL_DATE", date_str)
-    write_gh_env("ADHOC_SLUG", slug)
-    write_gh_env("ADHOC_UPLOAD_YT", upload_yt_str)
-    write_gh_output("logical_date", date_str)
-    write_gh_output("slug", slug)
-    write_gh_output("upload_yt", upload_yt_str)
-
-    now_dt = datetime.now(LIMA_TZ)
-    print(f"=================================================================")
-    print(f" Grabación Ad-Hoc (Parte {args.part}): {show_name} ({slug})")
-    print(f" Fecha Perú: {date_str} | {start_hhmm} -> {end_hhmm}")
-    print(f" Emisora: {station_key} | URL: {stream_url}")
-    print(f" Hora actual Perú: {now_dt.strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"=================================================================")
-
-    # Solo la Parte 1 espera hasta la hora de inicio; la Parte 2 arranca de inmediato
-    if args.part == 1:
-        while True:
-            now_dt = datetime.now(LIMA_TZ)
-            wait_sec = (start_dt - now_dt).total_seconds()
-            if wait_sec <= 1:
-                break
-            if wait_sec > 3600 * 5:
-                print(f"::warning::Faltan {wait_sec/60:.1f} min (>5h). Abortando para no exceder límite de runner.")
-                write_gh_output("needs_next", "false")
-                write_gh_output("needs_part2", "false")
-                sys.exit(0)
-            time.sleep(min(30.0, wait_sec))
-
-    now_dt = datetime.now(LIMA_TZ)
-    total_remaining_sec = int(max(0, (end_dt - now_dt).total_seconds()))
-    if total_remaining_sec < 10:
-        print(f"[{show_name}] Tiempo restante menor a 10s ({total_remaining_sec}s), omitiendo Parte {args.part}.")
-        write_gh_output("needs_next", "false")
-        write_gh_output("needs_part2", "false")
+        print(f"::warning::[{show_name}] Sin stream_url válido, omitiendo.")
         return
 
-    max_part_sec = max(60, int(args.max_minutes) * 60)
-    needs_next = (args.part < 5) and (total_remaining_sec > max_part_sec + 30)
-    duration_sec = min(total_remaining_sec, max_part_sec)
-    write_gh_output("needs_next", "true" if needs_next else "false")
-    write_gh_output("needs_part2", "true" if (args.part == 1 and needs_next) else "false")
+    # Esperar hasta la hora exacta de inicio de este programa
+    while True:
+        now_dt = datetime.now(LIMA_TZ)
+        if now_dt >= block_end_dt:
+            print(f"[{show_name}] El bloque terminó antes de iniciar este programa; pasará al siguiente bloque.")
+            return
+        wait_sec = (start_dt - now_dt).total_seconds()
+        if wait_sec <= 1:
+            break
+        time.sleep(min(20.0, wait_sec))
 
-    out_dir = os.path.join("captured", f"{slug}__{date_str}__part_{args.part}")
+    now_dt = datetime.now(LIMA_TZ)
+    part_end_dt = min(end_dt, block_end_dt)
+    duration_sec = int(max(0, (part_end_dt - now_dt).total_seconds()))
+    if duration_sec < 10:
+        print(f"[{show_name}] Tiempo restante menor a 10s ({duration_sec}s), omitiendo Parte {part_num}.")
+        return
+
+    out_dir = os.path.join("captured", f"{slug}__{date_str}__part_{part_num}")
     os.makedirs(out_dir, exist_ok=True)
     meta = {
         "name": show_name,
         "slug": slug,
         "cover": cover_file,
         "date": date_str,
-        "part": args.part,
+        "part": part_num,
         "adhoc": True,
-        "job_id": args.job_id,
+        "job_id": job.get("id", ""),
+        "upload_youtube": upload_yt,
     }
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
-    # Determinar slot VPN independiente (A, B, C) para evitar choques si corren varios Ad-Hoc a la vez
-    explicit_slot = (job.get("vpn_slot") or "").strip().upper()
-    if explicit_slot in ("A", "B", "C"):
-        vpn_slot = explicit_slot
-    else:
-        same_day_vpn_jobs = [
-            j for j in data.get("jobs", [])
-            if j.get("date") == date_str and j.get("status") != "done"
-            and (
-                stations_cfg.get((j.get("station") or "CUSTOM").strip(), {}).get("use_vpn", True)
-                if (j.get("station") or "CUSTOM").strip() in stations_cfg
-                else bool(j.get("use_vpn", True))
-            )
-        ]
-        slot_idx = next((i for i, j in enumerate(same_day_vpn_jobs) if j.get("id") == args.job_id), 0)
-        vpn_slot = ("A", "B", "C")[slot_idx % 3]
+    print(
+        f"--> [{show_name}] Iniciando Parte {part_num} "
+        f"({job['start']} -> {job['end']} Perú, capturando {duration_sec/60:.1f} min) "
+        f"[{'VPN' if needs_vpn else 'DIRECTO'}]"
+    )
 
-    vpn_mgr = VpnManager(slot=vpn_slot) if needs_vpn else None
-    if needs_vpn:
-        print(f"🛡️ [{show_name}] Cuenta VPN asignada: Cuenta {vpn_slot} ({len(vpn_mgr.configs)} nodo(s) disponibles)")
-
-    if needs_next:
-        print(f"--> [{show_name}] Tiempo restante {total_remaining_sec/60:.1f} min > {args.max_minutes} min. Al terminar Parte {args.part} encadenará automáticamente Parte {args.part + 1}.")
-    print(f"--> [{show_name}] Iniciando captura Parte {args.part} por {duration_sec}s ({duration_sec/60:.1f} min)...")
     target_end_ts = time.time() + duration_sec
     frag_idx = 1
     frag_files = []
     fail_streak = 0
 
-    try:
-        while time.time() < target_end_ts - 2:
-            rem = int(target_end_ts - time.time())
-            if rem <= 2:
-                break
+    while time.time() < target_end_ts - 2:
+        rem = int(target_end_ts - time.time())
+        if rem <= 2:
+            break
 
-            active_proxy = ""
-            if needs_vpn and vpn_mgr and vpn_mgr.has_configs():
-                active_proxy = vpn_mgr.ensure_healthy() or ""
+        active_proxy = ""
+        if needs_vpn and vpn_mgr and vpn_mgr.has_configs():
+            active_proxy = vpn_mgr.ensure_healthy() or ""
 
-            use_vpn = needs_vpn and bool(active_proxy)
-            env = os.environ.copy()
-            if use_vpn:
-                env["http_proxy"] = active_proxy
-                env["https_proxy"] = active_proxy
-            else:
-                env.pop("http_proxy", None)
-                env.pop("https_proxy", None)
+        use_vpn = needs_vpn and bool(active_proxy)
+        env = os.environ.copy()
+        if use_vpn:
+            env["http_proxy"] = active_proxy
+            env["https_proxy"] = active_proxy
+        else:
+            env.pop("http_proxy", None)
+            env.pop("https_proxy", None)
 
-            frag_path = os.path.join(out_dir, f"frag_{frag_idx:03d}.ts")
-            cmd = [
-                "timeout", "--signal=INT", "--kill-after=10", str(rem + 20),
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-                "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-                "-rw_timeout", "15000000",
-                "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            ]
-            if use_vpn:
-                cmd += ["-http_proxy", active_proxy]
-            cmd += [
-                "-i", stream_url,
-                "-t", str(rem),
-                "-vn", "-c:a", "copy",
-                "-f", "mpegts",
-                frag_path,
-            ]
+        frag_path = os.path.join(out_dir, f"frag_{frag_idx:03d}.ts")
+        cmd = [
+            "timeout", "--signal=INT", "--kill-after=10", str(rem + 20),
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+            "-rw_timeout", "15000000",
+            "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        ]
+        if use_vpn:
+            cmd += ["-http_proxy", active_proxy]
+        cmd += [
+            "-i", stream_url,
+            "-t", str(rem),
+            "-vn", "-c:a", "copy",
+            "-f", "mpegts",
+            frag_path,
+        ]
 
-            t0 = time.time()
-            subprocess.run(cmd, env=env, check=False)
-            elapsed = time.time() - t0
+        t0 = time.time()
+        subprocess.run(cmd, env=env, check=False)
+        elapsed = time.time() - t0
 
-            got_audio = os.path.isfile(frag_path) and os.path.getsize(frag_path) > 4096
-            if got_audio:
-                frag_files.append(frag_path)
-                fail_streak = 0
-                print(f"[{show_name}] Fragmento {os.path.basename(frag_path)} OK ({elapsed:.1f}s, {os.path.getsize(frag_path)//1024} KB)")
-            else:
-                fail_streak += 1
-                if os.path.isfile(frag_path):
-                    try:
-                        os.remove(frag_path)
-                    except OSError:
-                        pass
-                print(f"[{show_name}] Fallo de captura (racha={fail_streak}).")
+        got_audio = os.path.isfile(frag_path) and os.path.getsize(frag_path) > 4096
+        if got_audio:
+            frag_files.append(frag_path)
+            fail_streak = 0
+            print(f"[{show_name}] Fragmento {os.path.basename(frag_path)} OK ({elapsed:.1f}s, {os.path.getsize(frag_path)//1024} KB)")
+        else:
+            fail_streak += 1
+            if os.path.isfile(frag_path):
+                try:
+                    os.remove(frag_path)
+                except OSError:
+                    pass
+            print(f"[{show_name}] Fallo de captura (racha={fail_streak}).")
 
-            if time.time() < target_end_ts - 5:
-                if needs_vpn and vpn_mgr and vpn_mgr.has_configs() and (not got_audio or elapsed < 25):
-                    vpn_mgr.handle_stream_failure()
+        if time.time() < target_end_ts - 5:
+            if needs_vpn and vpn_mgr and vpn_mgr.has_configs() and (not got_audio or elapsed < 25):
+                vpn_mgr.handle_stream_failure()
 
-            frag_idx += 1
-            time.sleep(min(5, max(1, fail_streak)))
-    finally:
-        if vpn_mgr:
-            vpn_mgr.stop()
+        frag_idx += 1
+        time.sleep(min(5, max(1, fail_streak)))
 
     if not frag_files:
-        print(f"::warning::[{show_name}] No se capturó ningún fragmento válido.")
+        print(f"::warning::[{show_name}] No se capturó ningún fragmento válido en Parte {part_num}.")
         return
 
-    part_ts = os.path.join(out_dir, f"part_{args.part}.ts")
+    part_ts = os.path.join(out_dir, f"part_{part_num}.ts")
     if len(frag_files) == 1:
         os.replace(frag_files[0], part_ts)
     else:
@@ -275,7 +215,117 @@ def main():
                 os.remove(fp)
 
     size_mb = os.path.getsize(part_ts) / (1024 * 1024) if os.path.exists(part_ts) else 0
-    print(f"✅ [{show_name}] Parte {args.part} finalizada ({size_mb:.1f} MB).")
+    print(f"✅ [{show_name}] Parte {part_num} finalizada ({size_mb:.1f} MB).")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job-id", default="", help="ID semilla (opcional; captura también todos los solapados)")
+    parser.add_argument("--part", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Número de parte (1 a 5)")
+    parser.add_argument("--max-minutes", type=int, default=315, help="Duración máxima en minutos por job")
+    args = parser.parse_args()
+
+    sched_path = os.path.join("config", "adhoc_schedule.json")
+    if not os.path.isfile(sched_path):
+        print(f"::error::No existe {sched_path}")
+        write_gh_output("needs_next", "false")
+        sys.exit(1)
+
+    with open(sched_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    with open(os.path.join("config", "stations.json"), "r", encoding="utf-8") as f:
+        stations_cfg = json.load(f).get("stations", {})
+
+    all_jobs = [j for j in data.get("jobs", []) if j.get("status") != "done" and j.get("date") and j.get("start") and j.get("end")]
+    now_dt = datetime.now(LIMA_TZ)
+    max_part_sec = max(60, int(args.max_minutes) * 60)
+    block_end_dt = now_dt + timedelta(seconds=max_part_sec)
+
+    # Seleccionar todos los trabajos activos o que empiecen dentro de este bloque
+    active_jobs = []
+    for j in all_jobs:
+        start_dt, end_dt = resolve_job_window(j)
+        if end_dt <= now_dt + timedelta(seconds=10):
+            continue
+        if start_dt <= block_end_dt:
+            active_jobs.append(j)
+
+    # Si no se encontró por ventana pero vino --job-id vigente, verificar
+    if not active_jobs and args.job_id:
+        seed = next((j for j in all_jobs if j.get("id") == args.job_id), None)
+        if seed:
+            start_dt, end_dt = resolve_job_window(seed)
+            if end_dt > now_dt + timedelta(seconds=10):
+                active_jobs.append(seed)
+
+    if not active_jobs:
+        print(f"ℹ️ No hay grabaciones Ad-Hoc activas para Parte {args.part}.")
+        write_gh_output("needs_next", "false")
+        write_gh_output("has_jobs", "false")
+        return
+
+    logical_date = sorted({j["date"] for j in active_jobs})[-1]
+    write_gh_env("LOGICAL_DATE", logical_date)
+    write_gh_output("logical_date", logical_date)
+    write_gh_output("has_jobs", "true")
+
+    # Usar 1 SOLO túnel VPN (Cuenta C dedicada; fallback automático a B -> A)
+    any_needs_vpn = any(
+        (
+            stations_cfg.get((j.get("station") or "CUSTOM").strip(), {}).get("use_vpn", True)
+            if (j.get("station") or "CUSTOM").strip() in stations_cfg
+            else bool(j.get("use_vpn", True))
+        )
+        for j in active_jobs
+    )
+
+    vpn_mgr = None
+    if any_needs_vpn:
+        for slot in ("C", "B", "A"):
+            cand = VpnManager(slot=slot)
+            if cand.has_configs():
+                vpn_mgr = cand
+                print(f"🛡️ Túnel único Ad-Hoc multihilo: Cuenta {slot} ({len(cand.configs)} nodo(s))")
+                break
+
+    print(f"=================================================================")
+    print(f" Captura Ad-Hoc Multihilo — Parte {args.part} ({len(active_jobs)} programa(s))")
+    print(f" Hora actual Perú: {now_dt.strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f" Cierre de bloque: {block_end_dt.strftime('%Y-%m-%d %H:%M:%S')}")
+    for j in active_jobs:
+        print(f"   • {j.get('name')} ({j.get('station')}) | {j.get('date')} {j.get('start')} -> {j.get('end')}")
+    print(f"=================================================================")
+
+    threads = []
+    try:
+        for j in active_jobs:
+            t = threading.Thread(
+                target=record_one_job,
+                args=(j, stations_cfg, args.part, block_end_dt, vpn_mgr),
+                daemon=False,
+            )
+            t.start()
+            threads.append(t)
+
+        for t in threads:
+            t.join()
+    finally:
+        if vpn_mgr:
+            vpn_mgr.stop()
+
+    after_dt = datetime.now(LIMA_TZ)
+    still_pending = any(
+        resolve_job_window(j)[1] > after_dt + timedelta(seconds=30)
+        and resolve_job_window(j)[0] <= after_dt + timedelta(minutes=30)
+        for j in active_jobs
+    )
+    needs_next = (args.part < 5) and still_pending
+    write_gh_output("needs_next", "true" if needs_next else "false")
+    if needs_next:
+        print(f"--> Aún quedan grabaciones activas; encadenando automáticamente Parte {args.part + 1}.")
+    else:
+        print(f"✅ Todas las grabaciones Ad-Hoc del bloque finalizaron en Parte {args.part}.")
 
 
 if __name__ == "__main__":

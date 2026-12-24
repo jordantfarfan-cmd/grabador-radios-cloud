@@ -54,6 +54,10 @@ def main():
             with open(meta_json, "r", encoding="utf-8") as f:
                 meta = json.load(f)
 
+        if meta.get("upload_youtube") is False:
+            print(f"ℹ️ Omitiendo auto-subida de '{meta.get('name', os.path.basename(d))}' (desactivada en programación).")
+            continue
+
         show_name = meta.get("name", os.path.basename(d))
         slug = meta.get("slug") or safe_slug(show_name)
         date_str = meta.get("date", "")
