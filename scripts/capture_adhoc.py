@@ -79,12 +79,14 @@ def upload_finished_job(entry: dict, covers_base_url: str) -> bool:
     cover_file = entry["cover"]
     audio_ts = entry["part_ts"]
     out_dir = entry["out_dir"]
+    part_num = int(entry.get("part_num", 1))
 
     if not os.path.isfile(audio_ts) or os.path.getsize(audio_ts) < 10_000:
         return False
 
     work_dir = os.path.join("work_checkpoint", slug)
     os.makedirs(work_dir, exist_ok=True)
+    combined_ts = os.path.join(work_dir, "combined.ts")
     cover_path = os.path.join(work_dir, "cover.png")
     mp4_path = os.path.join(work_dir, "raw_upload.mp4")
     raw_id_dir = os.path.join("raw_videos", slug)
@@ -94,17 +96,39 @@ def upload_finished_job(entry: dict, covers_base_url: str) -> bool:
     try:
         date_label = format_date_es(date_str)
         print(f"\n⏰ [Checkpoint Subida] Empaquetando '{show_name}' ({date_label})...")
+
+        # Unir partes previas (de prev_parts_cache/) + parte actual si es Parte 2..5
+        ts_chain = []
+        for prev_p in range(1, part_num):
+            prev_ts = os.path.join("prev_parts_cache", f"{slug}__{date_str}__part_{prev_p}", f"part_{prev_p}.ts")
+            if os.path.isfile(prev_ts) and os.path.getsize(prev_ts) > 4096:
+                ts_chain.append(prev_ts)
+        ts_chain.append(audio_ts)
+
+        if len(ts_chain) > 1:
+            list_txt = os.path.join(work_dir, "concat.txt")
+            with open(list_txt, "w", encoding="utf-8") as lf:
+                for tp in ts_chain:
+                    lf.write(f"file '{os.path.abspath(tp)}'\n")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", combined_ts],
+                check=True,
+            )
+            audio_source = combined_ts
+        else:
+            audio_source = audio_ts
+
         if cover_file and os.path.isfile(cover_file):
             shutil.copyfile(cover_file, cover_path)
         else:
             download_cover(cover_file, covers_base_url, cover_path)
 
         try:
-            dur_sec = probe_duration(audio_ts)
+            dur_sec = probe_duration(audio_source)
         except Exception:
             dur_sec = None
 
-        mux_mp4(cover_path, audio_ts, mp4_path, dur_sec)
+        mux_mp4(cover_path, audio_source, mp4_path, dur_sec)
         default_title, default_desc = get_default_youtube_metadata(show_name, date_label)
         yt_title = f"[CRUDO] {default_title}"
 
@@ -324,8 +348,8 @@ def record_one_job(
     size_mb = os.path.getsize(part_ts) / (1024 * 1024) if os.path.exists(part_ts) else 0
     print(f"✅ [{show_name}] Parte {part_num} finalizada ({size_mb:.1f} MB).")
 
-    # Si terminó completo dentro de la Parte 1, registrarlo para subida en el próximo checkpoint
-    if part_num == 1 and end_dt <= block_end_dt and os.path.isfile(part_ts) and os.path.getsize(part_ts) > 4096:
+    # Si terminó completo dentro de este bloque (Parte 1..5), registrarlo para subida en el próximo checkpoint
+    if end_dt <= block_end_dt and os.path.isfile(part_ts) and os.path.getsize(part_ts) > 4096:
         with queue_lock:
             finished_queue.append({
                 "name": show_name,
@@ -334,6 +358,7 @@ def record_one_job(
                 "cover": cover_file,
                 "part_ts": part_ts,
                 "out_dir": out_dir,
+                "part_num": part_num,
                 "upload_youtube": upload_yt,
             })
 
@@ -431,14 +456,12 @@ def main():
     finished_queue: list[dict] = []
     queue_lock = threading.Lock()
     stop_uploader = threading.Event()
-    uploader_thread = None
-    if args.part == 1:
-        uploader_thread = threading.Thread(
-            target=checkpoint_upload_worker,
-            args=(finished_queue, queue_lock, stop_uploader, covers_base_url),
-            daemon=True,
-        )
-        uploader_thread.start()
+    uploader_thread = threading.Thread(
+        target=checkpoint_upload_worker,
+        args=(finished_queue, queue_lock, stop_uploader, covers_base_url),
+        daemon=True,
+    )
+    uploader_thread.start()
 
     threads = []
     try:

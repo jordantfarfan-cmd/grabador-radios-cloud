@@ -90,3 +90,12 @@ Definida en [config/schedule.json](config/schedule.json) (sincronizada con `main
   * `YT_TOKEN_3` (Proyecto 3 — total ~18 subidas/día)
 
 > ⚠️ **Nota para agentes/mantenimiento:** `*.conf` y `client_secret*.json` están bloqueados en [.gitignore](.gitignore) para nunca exponerse en el repositorio público.
+
+
+---
+
+## Notas Operativas Actualizadas (Cuotas, VPN y Ad-Hoc)
+
+- **YouTube Data API (`YT_TOKEN_2`):** Proyecto `b3TNvjWd - YT Token Unico` (`gifted-symbol-456404-t8`) tiene cuota aprobada de **`100 Video Uploads per day`** (no el límite por defecto de 6/día).
+- **ProtonVPN:** Cuenta A (`PROTON_WG_CONF*`) y Cuenta B (`PROTON_B_WG_CONF*`) para `record_scheduled.yml`; Cuenta C (`PROTON_C_WG_CONF*`) dedicada al runner multihilo de `record_adhoc.yml` (fallback `C → B → A`).
+- **Ad-Hoc Multihilo:** hasta 5 bloques encadenados (26 h 15 min), colchón `-10m / +2m`, checkpoints de subida en `20:20, 22:20, 00:20, 02:20, 04:20` (Perú) en todas las partes `1..5`, y publicación matriz `Audio_<SLUG>__<FECHA>` / `RawVideo_<SLUG>__<FECHA>__<VID>` compatible con Cortador Cloud.

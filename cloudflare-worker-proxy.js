@@ -27,7 +27,7 @@ function corsHeaders(origin) {
   const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://b3tnvjwd.web.app';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Type',
     'Vary': 'Origin',
@@ -121,6 +121,18 @@ function getWindowsForSchedule(scheduledTimeMs) {
   return [];
 }
 
+async function isAdhocAlreadyActive(pat) {
+  const runsRes = await fetch(
+    `https://api.github.com/repos/${ALLOWED_REPO}/actions/workflows/${ADHOC_WORKFLOW_FILE}/runs?per_page=5`,
+    { headers: ghHeaders(pat) }
+  );
+  if (!runsRes.ok) return false;
+  const runsData = await runsRes.json();
+  return (runsData.workflow_runs || []).some(
+    r => r.status === 'in_progress' || r.status === 'queued' || r.status === 'waiting'
+  );
+}
+
 async function checkAndDispatchAdhoc(pat, scheduledTimeMs) {
   const nowMs = scheduledTimeMs || Date.now();
   const fileUrl = `https://api.github.com/repos/${ALLOWED_REPO}/contents/${ADHOC_SCHEDULE_PATH}`;
@@ -138,6 +150,7 @@ async function checkAndDispatchAdhoc(pat, scheduledTimeMs) {
   if (!jobs.length) return;
 
   let changed = false;
+  let runnerAlreadyActive = null;
   for (const job of jobs) {
     if (job.status === 'dispatched' || job.status === 'done') continue;
     if (!job.date || !job.start || !job.end || !job.id) continue;
@@ -148,6 +161,18 @@ async function checkAndDispatchAdhoc(pat, scheduledTimeMs) {
 
     // Disparar si faltan <= 15 minutos para el inicio y aún no terminó
     if (nowMs >= startMs - 15 * 60 * 1000 && nowMs < endMs - 60 * 1000) {
+      if (runnerAlreadyActive === null) {
+        runnerAlreadyActive = await isAdhocAlreadyActive(pat);
+      }
+      if (runnerAlreadyActive) {
+        // El runner multihilo ya está activo y cubre los Ad-Hoc solapados: evitar encolar runs duplicados
+        job.status = 'dispatched';
+        job.dispatched_at = new Date(nowMs).toISOString();
+        changed = true;
+        console.log(`[SKIP-DUP] Runner Ad-Hoc multihilo ya activo; '${job.name}' (${job.id}) marcado como cubierto.`);
+        continue;
+      }
+
       const dispRes = await fetch(
         `https://api.github.com/repos/${ALLOWED_REPO}/actions/workflows/${ADHOC_WORKFLOW_FILE}/dispatches`,
         {
@@ -163,6 +188,7 @@ async function checkAndDispatchAdhoc(pat, scheduledTimeMs) {
         job.status = 'dispatched';
         job.dispatched_at = new Date(nowMs).toISOString();
         changed = true;
+        runnerAlreadyActive = true;
         console.log(`[OK] Ad-Hoc '${job.name}' (${job.id}) disparado.`);
       } else {
         const txt = await dispRes.text().catch(() => '');
@@ -191,18 +217,112 @@ async function checkAndDispatchAdhoc(pat, scheduledTimeMs) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     const cors = corsHeaders(origin);
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: cors });
     }
+
+    const url = new URL(request.url);
+
+    // Endpoint seguro para refrescar access_token temporal (1h) de YouTube usando YT_TOKEN_2
+    if (url.pathname === '/yt-token') {
+      if (request.method !== 'POST') {
+        return new Response('Method not allowed', { status: 405, headers: cors });
+      }
+
+      const auth = (request.headers.get('Authorization') || '').trim();
+      const expectedPat = (env?.GITHUB_PAT || '').trim();
+      if (!auth || !auth.toLowerCase().startsWith('bearer ')) {
+        return new Response(JSON.stringify({ error: 'No autorizado (falta PAT en la llavecita)' }), {
+          status: 401,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+
+      let isAuthorized = Boolean(expectedPat && auth === `Bearer ${expectedPat}`);
+      if (!isAuthorized) {
+        // Permite cualquier PAT válido con permiso de escritura (push/admin) en ALLOWED_REPO
+        const verifyRes = await fetch(`https://api.github.com/repos/${ALLOWED_REPO}`, {
+          headers: {
+            Authorization: auth,
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'b3tnvjwd-cf-bridge',
+          },
+        });
+        if (verifyRes.ok) {
+          const repoData = await verifyRes.json().catch(() => ({}));
+          if (repoData?.permissions?.push || repoData?.permissions?.admin) {
+            isAuthorized = true;
+          }
+        }
+      }
+
+      if (!isAuthorized) {
+        return new Response(JSON.stringify({ error: 'No autorizado (PAT sin permiso de escritura en el repo)' }), {
+          status: 401,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const ytRaw = (env?.YT_TOKEN_2 || '').trim();
+      if (!ytRaw) {
+        return new Response(JSON.stringify({ error: 'Falta el secreto YT_TOKEN_2 en Cloudflare Worker' }), {
+          status: 500,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+
+      let ytInfo;
+      try {
+        ytInfo = JSON.parse(ytRaw);
+      } catch {
+        return new Response(JSON.stringify({ error: 'YT_TOKEN_2 no es un JSON válido' }), {
+          status: 500,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const tokenUri = ytInfo.token_uri || 'https://oauth2.googleapis.com/token';
+      const form = new URLSearchParams({
+        client_id: ytInfo.client_id || '',
+        client_secret: ytInfo.client_secret || '',
+        refresh_token: ytInfo.refresh_token || '',
+        grant_type: 'refresh_token',
+      });
+
+      const googleRes = await fetch(tokenUri, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+      });
+      const googleData = await googleRes.json().catch(() => ({}));
+
+      if (!googleRes.ok || !googleData.access_token) {
+        return new Response(JSON.stringify({
+          error: googleData.error_description || googleData.error || 'Error al refrescar token de YouTube',
+        }), {
+          status: 502,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({
+        access_token: googleData.access_token,
+        expires_in: googleData.expires_in || 3599,
+        token_type: googleData.token_type || 'Bearer',
+      }), {
+        status: 200,
+        headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     if (request.method !== 'GET') {
       return new Response('Method not allowed', { status: 405, headers: cors });
     }
 
-    const url = new URL(request.url);
     const id = (url.searchParams.get('id') || '').trim();
     if (!/^\d+$/.test(id)) {
       return new Response('Missing or invalid artifact id', { status: 400, headers: cors });
