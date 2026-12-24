@@ -57,12 +57,12 @@ def write_gh_env(key: str, value: str):
             f.write(f"{key}={value}\n")
 
 
-def resolve_job_window(job: dict) -> tuple[datetime, datetime]:
-    start_dt = parse_lima_dt(job["date"], job["start"])
-    end_dt = parse_lima_dt(job["date"], job["end"])
-    if end_dt <= start_dt:
-        end_dt += timedelta(days=1)
-    return start_dt, end_dt
+def resolve_job_window(job: dict, early_buf_min: int = 10, end_buf_min: int = 2) -> tuple[datetime, datetime]:
+    raw_start = parse_lima_dt(job["date"], job["start"])
+    raw_end = parse_lima_dt(job["date"], job["end"])
+    if raw_end <= raw_start:
+        raw_end += timedelta(days=1)
+    return raw_start - timedelta(minutes=early_buf_min), raw_end + timedelta(minutes=end_buf_min)
 
 
 def upload_finished_job(entry: dict, covers_base_url: str) -> bool:
@@ -173,11 +173,13 @@ def record_one_job(
     vpn_mgr: VpnManager | None,
     finished_queue: list[dict],
     queue_lock: threading.Lock,
+    early_buf_min: int = 10,
+    end_buf_min: int = 2,
 ):
     show_name = (job.get("name") or "GRABACION ADHOC").strip()
     slug = safe_slug(show_name)
     date_str = job["date"]
-    start_dt, end_dt = resolve_job_window(job)
+    start_dt, end_dt = resolve_job_window(job, early_buf_min, end_buf_min)
     station_key = (job.get("station") or "CUSTOM").strip()
     custom_url = (job.get("stream_url") or "").strip()
     cover_file = (job.get("cover") or "").strip()
@@ -360,10 +362,21 @@ def main():
     max_part_sec = max(60, int(args.max_minutes) * 60)
     block_end_dt = now_dt + timedelta(seconds=max_part_sec)
 
+    early_buf_min = 10
+    end_buf_min = 2
+    covers_base_url = ""
+    sched_main_path = os.path.join("config", "schedule.json")
+    if os.path.isfile(sched_main_path):
+        with open(sched_main_path, "r", encoding="utf-8") as sf:
+            main_cfg = json.load(sf)
+            covers_base_url = main_cfg.get("covers_base_url", "")
+            early_buf_min = int(main_cfg.get("early_buffer_minutes", 10))
+            end_buf_min = int(main_cfg.get("end_buffer_minutes", 2))
+
     # Seleccionar todos los trabajos activos o que empiecen dentro de este bloque
     active_jobs = []
     for j in all_jobs:
-        start_dt, end_dt = resolve_job_window(j)
+        start_dt, end_dt = resolve_job_window(j, early_buf_min, end_buf_min)
         if end_dt <= now_dt + timedelta(seconds=10):
             continue
         if start_dt <= block_end_dt:
@@ -373,7 +386,7 @@ def main():
     if not active_jobs and args.job_id:
         seed = next((j for j in all_jobs if j.get("id") == args.job_id), None)
         if seed:
-            start_dt, end_dt = resolve_job_window(seed)
+            start_dt, end_dt = resolve_job_window(seed, early_buf_min, end_buf_min)
             if end_dt > now_dt + timedelta(seconds=10):
                 active_jobs.append(seed)
 
@@ -415,12 +428,6 @@ def main():
         print(f"   • {j.get('name')} ({j.get('station')}) | {j.get('date')} {j.get('start')} -> {j.get('end')}")
     print(f"=================================================================")
 
-    covers_base_url = ""
-    sched_main_path = os.path.join("config", "schedule.json")
-    if os.path.isfile(sched_main_path):
-        with open(sched_main_path, "r", encoding="utf-8") as sf:
-            covers_base_url = json.load(sf).get("covers_base_url", "")
-
     finished_queue: list[dict] = []
     queue_lock = threading.Lock()
     stop_uploader = threading.Event()
@@ -438,7 +445,7 @@ def main():
         for j in active_jobs:
             t = threading.Thread(
                 target=record_one_job,
-                args=(j, stations_cfg, args.part, block_end_dt, vpn_mgr, finished_queue, queue_lock),
+                args=(j, stations_cfg, args.part, block_end_dt, vpn_mgr, finished_queue, queue_lock, early_buf_min, end_buf_min),
                 daemon=False,
             )
             t.start()
@@ -455,8 +462,8 @@ def main():
 
     after_dt = datetime.now(LIMA_TZ)
     still_pending = any(
-        resolve_job_window(j)[1] > after_dt + timedelta(seconds=30)
-        and resolve_job_window(j)[0] <= after_dt + timedelta(minutes=30)
+        resolve_job_window(j, early_buf_min, end_buf_min)[1] > after_dt + timedelta(seconds=30)
+        and resolve_job_window(j, early_buf_min, end_buf_min)[0] <= after_dt + timedelta(minutes=30)
         for j in active_jobs
     )
     needs_next = (args.part < 5) and still_pending
