@@ -30,7 +30,8 @@
     },
     "VIVA_FM": {
       "stream_url": "https://tupanel.info:8780/stream",
-      "gdrive_folder": "Grabaciones_Radio/Viva_FM"
+      "gdrive_folder": "Grabaciones_Radio/Viva_FM",
+      "use_vpn": false
     }
   },
   "covers_base_url": "https://raw.githubusercontent.com/jordantfarfan-cmd/grabador-radios-cloud/main/covers/"
