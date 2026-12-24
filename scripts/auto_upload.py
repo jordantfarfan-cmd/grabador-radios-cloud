@@ -54,6 +54,10 @@ def main():
             with open(meta_json, "r", encoding="utf-8") as f:
                 meta = json.load(f)
 
+        if os.path.isfile(os.path.join(d, "uploaded.ok")):
+            print(f"ℹ️ '{meta.get('name', os.path.basename(d))}' ya fue subido en un checkpoint intermedio. Omitiendo duplicado.")
+            continue
+
         if meta.get("upload_youtube") is False:
             print(f"ℹ️ Omitiendo auto-subida de '{meta.get('name', os.path.basename(d))}' (desactivada en programación).")
             continue

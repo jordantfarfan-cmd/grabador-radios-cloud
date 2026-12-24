@@ -13,6 +13,7 @@ Orquestador Multihilo de Capturas Ad-Hoc (Fecha y Horario Perú)
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -27,6 +28,7 @@ if SCRIPT_DIR not in sys.path:
 from vpn_manager import VpnManager
 
 LIMA_TZ = ZoneInfo("America/Lima")
+UPLOAD_CHECKPOINT_HOURS = (20, 22, 0, 2, 4)  # 8 PM, 10 PM, 12 AM, 2 AM, 4 AM (Perú)
 
 
 def safe_slug(name: str) -> str:
@@ -62,12 +64,108 @@ def resolve_job_window(job: dict) -> tuple[datetime, datetime]:
     return start_dt, end_dt
 
 
+def upload_finished_job(entry: dict, covers_base_url: str) -> bool:
+    """Empaqueta y sube 1 programa ya finalizado en un checkpoint intermedio."""
+    has_token = any(os.environ.get(f"YT_TOKEN_{i}", "").strip() for i in range(1, 11))
+    if not has_token:
+        return False
+
+    from media_utils import download_cover, format_date_es, get_default_youtube_metadata, mux_mp4, probe_duration
+
+    show_name = entry["name"]
+    slug = entry["slug"]
+    date_str = entry["date"]
+    cover_file = entry["cover"]
+    audio_ts = entry["part_ts"]
+    out_dir = entry["out_dir"]
+
+    if not os.path.isfile(audio_ts) or os.path.getsize(audio_ts) < 10_000:
+        return False
+
+    work_dir = os.path.join("work_checkpoint", slug)
+    os.makedirs(work_dir, exist_ok=True)
+    cover_path = os.path.join(work_dir, "cover.png")
+    mp4_path = os.path.join(work_dir, "raw_upload.mp4")
+    raw_id_dir = os.path.join("raw_videos", slug)
+    raw_id_file = os.path.join(raw_id_dir, "video_id.txt")
+    upload_script = os.path.join(SCRIPT_DIR, "upload_youtube.py")
+
+    try:
+        date_label = format_date_es(date_str)
+        print(f"\n⏰ [Checkpoint Subida] Empaquetando '{show_name}' ({date_label})...")
+        if cover_file and os.path.isfile(cover_file):
+            shutil.copyfile(cover_file, cover_path)
+        else:
+            download_cover(cover_file, covers_base_url, cover_path)
+
+        try:
+            dur_sec = probe_duration(audio_ts)
+        except Exception:
+            dur_sec = None
+
+        mux_mp4(cover_path, audio_ts, mp4_path, dur_sec)
+        default_title, default_desc = get_default_youtube_metadata(show_name, date_label)
+        yt_title = f"[CRUDO] {default_title}"
+
+        res = subprocess.run(
+            [
+                sys.executable, upload_script,
+                f"--file={mp4_path}",
+                f"--title={yt_title}",
+                f"--description={default_desc}",
+                "--privacy=private",
+                "--slot-index=1",
+                f"--out-video-id={raw_id_file}",
+            ],
+            check=False,
+        )
+        if res.returncode == 0:
+            with open(os.path.join(out_dir, "uploaded.ok"), "w", encoding="utf-8") as uf:
+                uf.write(datetime.now(LIMA_TZ).isoformat() + "\n")
+            print(f"✅ [Checkpoint Subida] '{show_name}' subido en Privado a YouTube (no se repetirá en finalize).")
+            return True
+        print(f"::warning::[Checkpoint Subida] Falló subida de '{show_name}'; se reintentará en adhoc_finalize.")
+        return False
+    except Exception as e:
+        print(f"::warning::[Checkpoint Subida] Error en '{show_name}': {e}; se reintentará en adhoc_finalize.")
+        return False
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def checkpoint_upload_worker(
+    finished_queue: list[dict],
+    queue_lock: threading.Lock,
+    stop_event: threading.Event,
+    covers_base_url: str,
+):
+    """Revisa checkpoints (20:00, 22:00, 00:00, 02:00, 04:00 Lima) y sube de uno en uno los ya terminados."""
+    uploaded_keys = set()
+    while not stop_event.is_set():
+        now_dt = datetime.now(LIMA_TZ)
+        if now_dt.hour in UPLOAD_CHECKPOINT_HOURS and now_dt.minute < 15:
+            with queue_lock:
+                pending = [
+                    e for e in finished_queue
+                    if e["upload_youtube"] and f"{e['slug']}__{e['date']}" not in uploaded_keys
+                ]
+            for entry in pending:
+                if stop_event.is_set():
+                    break
+                key = f"{entry['slug']}__{entry['date']}"
+                if upload_finished_job(entry, covers_base_url):
+                    uploaded_keys.add(key)
+        stop_event.wait(20.0)
+
+
 def record_one_job(
     job: dict,
     stations_cfg: dict,
     part_num: int,
     block_end_dt: datetime,
     vpn_mgr: VpnManager | None,
+    finished_queue: list[dict],
+    queue_lock: threading.Lock,
 ):
     show_name = (job.get("name") or "GRABACION ADHOC").strip()
     slug = safe_slug(show_name)
@@ -217,6 +315,19 @@ def record_one_job(
     size_mb = os.path.getsize(part_ts) / (1024 * 1024) if os.path.exists(part_ts) else 0
     print(f"✅ [{show_name}] Parte {part_num} finalizada ({size_mb:.1f} MB).")
 
+    # Si terminó completo dentro de la Parte 1, registrarlo para subida en el próximo checkpoint
+    if part_num == 1 and end_dt <= block_end_dt and os.path.isfile(part_ts) and os.path.getsize(part_ts) > 4096:
+        with queue_lock:
+            finished_queue.append({
+                "name": show_name,
+                "slug": slug,
+                "date": date_str,
+                "cover": cover_file,
+                "part_ts": part_ts,
+                "out_dir": out_dir,
+                "upload_youtube": upload_yt,
+            })
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -297,12 +408,30 @@ def main():
         print(f"   • {j.get('name')} ({j.get('station')}) | {j.get('date')} {j.get('start')} -> {j.get('end')}")
     print(f"=================================================================")
 
+    covers_base_url = ""
+    sched_main_path = os.path.join("config", "schedule.json")
+    if os.path.isfile(sched_main_path):
+        with open(sched_main_path, "r", encoding="utf-8") as sf:
+            covers_base_url = json.load(sf).get("covers_base_url", "")
+
+    finished_queue: list[dict] = []
+    queue_lock = threading.Lock()
+    stop_uploader = threading.Event()
+    uploader_thread = None
+    if args.part == 1:
+        uploader_thread = threading.Thread(
+            target=checkpoint_upload_worker,
+            args=(finished_queue, queue_lock, stop_uploader, covers_base_url),
+            daemon=True,
+        )
+        uploader_thread.start()
+
     threads = []
     try:
         for j in active_jobs:
             t = threading.Thread(
                 target=record_one_job,
-                args=(j, stations_cfg, args.part, block_end_dt, vpn_mgr),
+                args=(j, stations_cfg, args.part, block_end_dt, vpn_mgr, finished_queue, queue_lock),
                 daemon=False,
             )
             t.start()
@@ -311,6 +440,9 @@ def main():
         for t in threads:
             t.join()
     finally:
+        stop_uploader.set()
+        if uploader_thread:
+            uploader_thread.join(timeout=180)
         if vpn_mgr:
             vpn_mgr.stop()
 
