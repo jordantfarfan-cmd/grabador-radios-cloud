@@ -25,6 +25,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-24T19:05:12.934Z"
+    },
+    {
+      "id": "adhoc_1798139146776",
+      "name": "MODA NAVIDAD",
+      "station": "MODA",
+      "stream_url": "",
+      "date": "2026-12-24",
+      "start": "18:00",
+      "end": "02:00",
+      "cover": "MODA%20EL%20JUERGON%20DE%20MODA.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-24T19:05:46.776Z"
     }
   ]
 }
