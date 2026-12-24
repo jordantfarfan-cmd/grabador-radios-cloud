@@ -42,6 +42,10 @@ jobs:
           PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+          PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
+          PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
         run: |
           python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 1 --max-minutes 315
       - name: Subir parte temporal 1
@@ -81,6 +85,10 @@ jobs:
           PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+          PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
+          PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
         run: |
           python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 2 --max-minutes 315
       - name: Subir parte temporal 2
@@ -120,6 +128,10 @@ jobs:
           PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+          PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
+          PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
         run: |
           python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 3 --max-minutes 315
       - name: Subir parte temporal 3
@@ -159,6 +171,10 @@ jobs:
           PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+          PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
+          PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
         run: |
           python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 4 --max-minutes 315
       - name: Subir parte temporal 4
@@ -195,6 +211,10 @@ jobs:
           PROTON_WG_CONF_3: ${{ secrets.PROTON_WG_CONF_3 }}
           PROTON_WG_CONF_4: ${{ secrets.PROTON_WG_CONF_4 }}
           PROTON_WG_CONF_5: ${{ secrets.PROTON_WG_CONF_5 }}
+          PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
+          PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
         run: |
           python3 scripts/capture_adhoc.py --job-id "${{ github.event.inputs.job_id }}" --part 5 --max-minutes 315
       - name: Subir parte temporal 5

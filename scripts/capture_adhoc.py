@@ -160,7 +160,26 @@ def main():
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
-    vpn_mgr = VpnManager() if needs_vpn else None
+    # Determinar slot VPN independiente (A, B, C) para evitar choques si corren varios Ad-Hoc a la vez
+    explicit_slot = (job.get("vpn_slot") or "").strip().upper()
+    if explicit_slot in ("A", "B", "C"):
+        vpn_slot = explicit_slot
+    else:
+        same_day_vpn_jobs = [
+            j for j in data.get("jobs", [])
+            if j.get("date") == date_str and j.get("status") != "done"
+            and (
+                stations_cfg.get((j.get("station") or "CUSTOM").strip(), {}).get("use_vpn", True)
+                if (j.get("station") or "CUSTOM").strip() in stations_cfg
+                else bool(j.get("use_vpn", True))
+            )
+        ]
+        slot_idx = next((i for i, j in enumerate(same_day_vpn_jobs) if j.get("id") == args.job_id), 0)
+        vpn_slot = ("A", "B", "C")[slot_idx % 3]
+
+    vpn_mgr = VpnManager(slot=vpn_slot) if needs_vpn else None
+    if needs_vpn:
+        print(f"🛡️ [{show_name}] Cuenta VPN asignada: Cuenta {vpn_slot} ({len(vpn_mgr.configs)} nodo(s) disponibles)")
 
     if needs_next:
         print(f"--> [{show_name}] Tiempo restante {total_remaining_sec/60:.1f} min > {args.max_minutes} min. Al terminar Parte {args.part} encadenará automáticamente Parte {args.part + 1}.")

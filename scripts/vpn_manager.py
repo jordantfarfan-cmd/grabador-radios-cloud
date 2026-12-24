@@ -38,21 +38,26 @@ def clean_wireguard_conf(raw_conf: str, bind_addr: str = "127.0.0.1:8080") -> st
     return "\n".join(lines) + f"\n\n[http]\nBindAddress = {bind_addr}\n"
 
 
-def discover_vpn_configs() -> list[tuple[str, str]]:
+def discover_vpn_configs(slot: str = "A") -> list[tuple[str, str]]:
+    slot_clean = (slot or "A").strip().upper()
+    prefix = "PROTON_WG_CONF" if slot_clean == "A" else f"PROTON_{slot_clean}_WG_CONF"
+    env_names = [prefix] + [f"{prefix}_{i}" for i in range(2, 6)]
     configs = []
-    env_names = ["PROTON_WG_CONF"] + [f"PROTON_WG_CONF_{i}" for i in range(2, 6)]
     for name in env_names:
         val = os.environ.get(name, "").strip()
         if val:
             configs.append((name, val))
+    if not configs and slot_clean != "A":
+        return discover_vpn_configs("A")
     return configs
 
 
 class VpnManager:
-    def __init__(self, bind_addr: str = "127.0.0.1:8080"):
+    def __init__(self, bind_addr: str = "127.0.0.1:8080", slot: str = "A"):
         self.bind_addr = bind_addr
+        self.slot = (slot or "A").strip().upper()
         self.proxy_url = f"http://{bind_addr}"
-        self.configs = discover_vpn_configs()
+        self.configs = discover_vpn_configs(self.slot)
         self._lock = threading.Lock()
         self._proc = None
         self._log_file = None
