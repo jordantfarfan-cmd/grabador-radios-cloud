@@ -123,6 +123,12 @@ def upload_finished_job(entry: dict, covers_base_url: str) -> bool:
         if res.returncode == 0:
             with open(os.path.join(out_dir, "uploaded.ok"), "w", encoding="utf-8") as uf:
                 uf.write(datetime.now(LIMA_TZ).isoformat() + "\n")
+            if os.path.isfile(raw_id_file):
+                with open(raw_id_file, "r", encoding="utf-8") as rf:
+                    raw_vid = rf.read().strip()
+                if raw_vid:
+                    with open(os.path.join(out_dir, "video_id.txt"), "w", encoding="utf-8") as vf:
+                        vf.write(raw_vid + "\n")
             print(f"✅ [Checkpoint Subida] '{show_name}' subido en Privado a YouTube (no se repetirá en finalize).")
             return True
         print(f"::warning::[Checkpoint Subida] Falló subida de '{show_name}'; se reintentará en adhoc_finalize.")

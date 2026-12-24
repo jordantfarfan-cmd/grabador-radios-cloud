@@ -84,10 +84,15 @@ def main():
         with open(os.path.join(show_out_dir, "meta.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=2)
 
-        # Conservar marca uploaded.ok si ya fue subido en un checkpoint intermedio
+        # Conservar marca uploaded.ok y video_id.txt si ya fue subido en un checkpoint intermedio
         if any(os.path.isfile(os.path.join(d, "uploaded.ok")) for _, d, _, _ in items):
             with open(os.path.join(show_out_dir, "uploaded.ok"), "w", encoding="utf-8") as uf:
                 uf.write("uploaded_in_checkpoint\n")
+        for _, d, _, _ in items:
+            vid_src = os.path.join(d, "video_id.txt")
+            if os.path.isfile(vid_src):
+                shutil.copyfile(vid_src, os.path.join(show_out_dir, "video_id.txt"))
+                break
 
         size_mb = os.path.getsize(final_ts) / (1024 * 1024)
         print(f"✅ Audio consolidado: {key} ({size_mb:.1f} MB)")
