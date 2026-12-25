@@ -304,30 +304,35 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -q google-auth google-auth-oauthlib google-api-python-client
       - name: Descargar Parte 1
+        if: needs.adhoc_part_1.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: tmp-adhoc-part1-${{ github.run_id }}
           path: captured
       - name: Descargar Parte 2
+        if: needs.adhoc_part_2.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: tmp-adhoc-part2-${{ github.run_id }}
           path: captured
       - name: Descargar Parte 3
+        if: needs.adhoc_part_3.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: tmp-adhoc-part3-${{ github.run_id }}
           path: captured
       - name: Descargar Parte 4
+        if: needs.adhoc_part_4.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: tmp-adhoc-part4-${{ github.run_id }}
           path: captured
       - name: Descargar Parte 5
+        if: needs.adhoc_part_5.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -380,7 +385,7 @@ jobs:
   # =========================================================================
   adhoc_publish:
     needs: adhoc_finalize
-    if: needs.adhoc_finalize.outputs.has_shows == 'true'
+    if: always() && needs.adhoc_finalize.result == 'success' && needs.adhoc_finalize.outputs.has_shows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

@@ -1,0 +1,158 @@
+name: "Republicar Ad-Hoc desde Artefacto Consolidado"
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "ID del run que generó tmp-adhoc-final-<run_id>"
+        required: true
+        default: "51681346252"
+        type: string
+      logical_date:
+        description: "Fecha lógica (YYYY-MM-DD) para Previews_AdHoc__<fecha>"
+        required: true
+        default: "2026-12-24"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      shows_json: ${{ steps.list_shows.outputs.shows_json }}
+      has_shows: ${{ steps.list_shows.outputs.has_shows }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Descargar audios consolidados del run origen
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-final-${{ github.event.inputs.source_run_id }}
+          run-id: ${{ github.event.inputs.source_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: final_audios
+      - name: Descargar Previews del run origen
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Previews_AdHoc__${{ github.event.inputs.logical_date }}
+          run-id: ${{ github.event.inputs.source_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: previews
+      - name: Re-subir Previews vinculados a este run (Cortador Cloud)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Previews_AdHoc__${{ github.event.inputs.logical_date }}
+          path: previews/
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Detectar programas para publicación individual
+        id: list_shows
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          shows = []
+          for d in sorted(glob.glob("final_audios/*")):
+              meta_p = os.path.join(d, "meta.json")
+              ts_p = os.path.join(d, "audio.ts")
+              if not (os.path.isfile(meta_p) and os.path.isfile(ts_p)):
+                  continue
+              with open(meta_p, "r", encoding="utf-8") as f:
+                  meta = json.load(f)
+              slug = meta.get("slug") or os.path.basename(d).split("__")[0]
+              date = meta.get("date") or "${{ github.event.inputs.logical_date }}"
+              shows.append({"slug": slug, "date": date, "key": os.path.basename(d)})
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gf:
+              gf.write(f"shows_json={json.dumps(shows)}\n")
+              gf.write(f"has_shows={'true' if shows else 'false'}\n")
+          print(f"Programas listos ({len(shows)}):", shows)
+          PY
+
+  publish:
+    needs: prepare
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.has_shows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        show: ${{ fromJson(needs.prepare.outputs.shows_json) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar ffmpeg y librerías YouTube
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q google-auth google-auth-oauthlib google-api-python-client
+      - name: Descargar paquete consolidado del run origen
+        uses: actions/download-artifact@v4
+        with:
+          name: tmp-adhoc-final-${{ github.event.inputs.source_run_id }}
+          run-id: ${{ github.event.inputs.source_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: final_audios
+      - name: Dejar únicamente el programa actual en final_audios
+        run: |
+          python3 - <<'PY'
+          import os, shutil
+          keep = "${{ matrix.show.key }}"
+          for name in os.listdir("final_audios"):
+              if name != keep:
+                  p = os.path.join("final_audios", name)
+                  if os.path.isdir(p):
+                      shutil.rmtree(p)
+          PY
+      - name: Subir Audio Individual (Cortador Cloud - Respaldo 3 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Audio_${{ matrix.show.slug }}__${{ matrix.show.date }}
+          path: final_audios/${{ matrix.show.key }}/
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Auto-Subir crudo en Privado a YouTube
+        env:
+          YT_TOKEN_1: ${{ secrets.YT_TOKEN_1 }}
+          YT_TOKEN_2: ${{ secrets.YT_TOKEN_2 }}
+          YT_TOKEN_3: ${{ secrets.YT_TOKEN_3 }}
+          YT_TOKEN_4: ${{ secrets.YT_TOKEN_4 }}
+        run: |
+          python3 scripts/auto_upload.py
+          python3 - <<'PY'
+          import os
+          key = "${{ matrix.show.key }}"
+          slug = "${{ matrix.show.slug }}"
+          date = "${{ matrix.show.date }}"
+          vid_p = os.path.join("raw_videos", slug, "video_id.txt")
+          if not os.path.isfile(vid_p):
+              alt = os.path.join("final_audios", key, "video_id.txt")
+              if os.path.isfile(alt):
+                  os.makedirs(os.path.dirname(vid_p), exist_ok=True)
+                  with open(alt, "r", encoding="utf-8") as src:
+                      vid = src.read().strip()
+                  if vid:
+                      with open(vid_p, "w", encoding="utf-8") as dst:
+                          dst.write(vid + "\n")
+          if os.path.isfile(vid_p):
+              with open(vid_p, "r", encoding="utf-8") as f:
+                  vid = f.read().strip()
+              if vid:
+                  with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as gf:
+                      gf.write(f"RAW_ARTIFACT=RawVideo_{slug}__{date}__{vid}\n")
+                      gf.write(f"RAW_PATH=raw_videos/{slug}\n")
+          PY
+      - name: Subir marcador RawVideo Individual (Cortador Cloud)
+        if: always() && env.RAW_ARTIFACT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RAW_ARTIFACT }}
+          path: ${{ env.RAW_PATH }}/
+          retention-days: 3
+          if-no-files-found: ignore
