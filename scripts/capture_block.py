@@ -139,7 +139,7 @@ def upload_finished_night_show(entry: dict, covers_base_url: str, slot_idx: int)
 
 def checkpoint_upload_worker(
     finished_queue: list[dict],
-    queue_lock: threading.Lock,
+    queue_lock,
     stop_event: threading.Event,
     covers_base_url: str,
 ):
@@ -174,7 +174,7 @@ def record_single_show(
     fixed_proxy: str,
     vpn_mgr: VpnManager | None,
     finished_queue: list[dict] | None = None,
-    queue_lock: threading.Lock | None = None,
+    queue_lock=None,
 ):
     slug = safe_slug(show["name"])
     out_dir = os.path.join("captured", f"{slug}__{logical_date_str}__part_{part_num}")
