@@ -54,17 +54,33 @@ def main():
             with open(meta_json, "r", encoding="utf-8") as f:
                 meta = json.load(f)
 
-        if os.path.isfile(os.path.join(d, "uploaded.ok")):
-            print(f"ℹ️ '{meta.get('name', os.path.basename(d))}' ya fue subido en un checkpoint intermedio. Omitiendo duplicado.")
-            continue
-
-        if meta.get("upload_youtube") is False:
-            print(f"ℹ️ Omitiendo auto-subida de '{meta.get('name', os.path.basename(d))}' (desactivada en programación).")
-            continue
-
         show_name = meta.get("name", os.path.basename(d))
         slug = meta.get("slug") or safe_slug(show_name)
         date_str = meta.get("date", "")
+
+        if os.path.isfile(os.path.join(d, "uploaded.ok")):
+            vid_cached = os.path.join(d, "video_id.txt")
+            if os.path.isfile(vid_cached):
+                with open(vid_cached, "r", encoding="utf-8") as rf:
+                    raw_vid = rf.read().strip()
+                if raw_vid:
+                    raw_id_dir = os.path.join("raw_videos", slug)
+                    os.makedirs(raw_id_dir, exist_ok=True)
+                    with open(os.path.join(raw_id_dir, "video_id.txt"), "w", encoding="utf-8") as vf:
+                        vf.write(raw_vid + "\n")
+                    if date_str and os.environ.get("GITHUB_ENV"):
+                        artifact_name = f"RawVideo_{slug}__{date_str}__{raw_vid}"
+                        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as gf:
+                            gf.write(f"RAW_ARTIFACT_{slug}={artifact_name}\n")
+                            gf.write(f"RAW_PATH_{slug}={raw_id_dir}\n")
+                        print(f"--> 🏷️ Marcador Artifact restaurado desde checkpoint: {artifact_name}")
+            print(f"ℹ️ '{show_name}' ya fue subido en un checkpoint intermedio. Omitiendo duplicado.")
+            continue
+
+        if meta.get("upload_youtube") is False:
+            print(f"ℹ️ Omitiendo auto-subida de '{show_name}' (desactivada en programación).")
+            continue
+
         date_label = format_date_es(date_str)
         cover_file = meta.get("cover", f"{show_name.replace(' ', '%20')}.png")
 
