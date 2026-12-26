@@ -42,8 +42,9 @@ jobs:
       - name: Grabar Ad-Hoc Multihilo (Parte 1)
         id: capture
         env:
-          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
-          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          # Priorizar Rumania (PROTON_C_WG_CONF_2) sobre NL (PROTON_C_WG_CONF) para evitar pre-roll DAI
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF }}
           PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
           PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
@@ -96,8 +97,9 @@ jobs:
       - name: Grabar Ad-Hoc Multihilo (Parte 2)
         id: capture
         env:
-          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
-          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          # Priorizar Rumania (PROTON_C_WG_CONF_2) sobre NL (PROTON_C_WG_CONF) para evitar pre-roll DAI
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF }}
           PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
           PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
@@ -151,8 +153,9 @@ jobs:
       - name: Grabar Ad-Hoc Multihilo (Parte 3)
         id: capture
         env:
-          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
-          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          # Priorizar Rumania (PROTON_C_WG_CONF_2) sobre NL (PROTON_C_WG_CONF) para evitar pre-roll DAI
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF }}
           PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
           PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
@@ -206,8 +209,9 @@ jobs:
       - name: Grabar Ad-Hoc Multihilo (Parte 4)
         id: capture
         env:
-          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
-          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          # Priorizar Rumania (PROTON_C_WG_CONF_2) sobre NL (PROTON_C_WG_CONF) para evitar pre-roll DAI
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF }}
           PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
           PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
@@ -258,8 +262,9 @@ jobs:
           path: prev_parts_cache
       - name: Grabar Ad-Hoc Multihilo (Parte 5)
         env:
-          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF }}
-          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          # Priorizar Rumania (PROTON_C_WG_CONF_2) sobre NL (PROTON_C_WG_CONF) para evitar pre-roll DAI
+          PROTON_C_WG_CONF: ${{ secrets.PROTON_C_WG_CONF_2 }}
+          PROTON_C_WG_CONF_2: ${{ secrets.PROTON_C_WG_CONF }}
           PROTON_B_WG_CONF: ${{ secrets.PROTON_B_WG_CONF }}
           PROTON_B_WG_CONF_2: ${{ secrets.PROTON_B_WG_CONF_2 }}
           PROTON_WG_CONF: ${{ secrets.PROTON_WG_CONF }}
