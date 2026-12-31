@@ -51,6 +51,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-31T13:44:24.343Z"
+    },
+    {
+      "id": "adhoc_1798724717921",
+      "name": "PLANETA AÑO NUEVO",
+      "station": "PLANETA",
+      "stream_url": "",
+      "date": "2026-12-31",
+      "start": "22:00",
+      "end": "04:00",
+      "cover": "PLANETA%20PLANETA%20WEEKEND.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-31T13:45:17.921Z"
     }
   ]
 }
