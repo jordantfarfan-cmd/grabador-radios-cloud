@@ -12,6 +12,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-31T13:41:28.715Z"
+    },
+    {
+      "id": "adhoc_1798724605072",
+      "name": "MODA AÑO NUEVO",
+      "station": "MODA",
+      "stream_url": "",
+      "date": "2026-12-31",
+      "start": "21:00",
+      "end": "04:00",
+      "cover": "MODA%20EL%20JUERGON%20DE%20MODA.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-31T13:43:25.072Z"
     }
   ]
 }
