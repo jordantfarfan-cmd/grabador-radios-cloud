@@ -38,6 +38,19 @@
       "upload_youtube": true,
       "status": "pending",
       "created_at": "2026-12-31T13:44:00.093Z"
+    },
+    {
+      "id": "adhoc_1798724664343",
+      "name": "ONDA CERO AÑO NUEVO",
+      "station": "ONDA_CERO",
+      "stream_url": "",
+      "date": "2026-12-31",
+      "start": "20:00",
+      "end": "04:00",
+      "cover": "ONDA%20CERO%20LA%20TOCADA.png",
+      "upload_youtube": true,
+      "status": "pending",
+      "created_at": "2026-12-31T13:44:24.343Z"
     }
   ]
 }
