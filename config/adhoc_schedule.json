@@ -10,8 +10,9 @@
       "end": "04:00",
       "cover": "LA%20ZONA%20ZONA%20WEEKEND.png",
       "upload_youtube": true,
-      "status": "pending",
-      "created_at": "2026-12-31T13:41:28.715Z"
+      "status": "dispatched",
+      "created_at": "2026-12-31T13:41:28.715Z",
+      "dispatched_at": "2026-12-31T22:50:26.000Z"
     },
     {
       "id": "adhoc_1798724605072",
